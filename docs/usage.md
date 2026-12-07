@@ -70,6 +70,16 @@ Flush varnish:
 
      roll env exec -T varnish varnishadm 'ban req.url ~ .' 
 
+Add a PHP extension to the `php-fpm` and `php-debug` containers (php-fpm is reloaded afterwards, so
+the site loads it straight away):
+
+    roll add-php-ext opentelemetry
+
+The extension is lost when the containers are recreated. Set `ROLL_EXTRA_PHP_EXT` in `.env.roll`
+(space- or comma-separated) to have `roll env up` and `roll env start` re-add it automatically:
+
+    ROLL_EXTRA_PHP_EXT=opentelemetry
+
 Run a shell command inside a container (with proper redirect handling):
 
     roll env sh php-fpm 'cat app/etc/env.php | grep MODE'

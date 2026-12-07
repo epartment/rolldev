@@ -470,6 +470,15 @@ Add a PHP extension to both the `php-fpm` and `php-debug` containers at runtime:
 roll add-php-ext redis
 ```
 
+It reloads php-fpm in both containers afterwards, so the site picks the extension up without a
+restart. The extension lives in the container layer only and is gone once the containers are
+recreated (`roll env down`/`up`, `roll restart`). To have `roll env up` and `roll env start`
+re-add it every time, list it (space- or comma-separated) in the project's `.env.roll`:
+
+```bash
+ROLL_EXTRA_PHP_EXT=opentelemetry
+```
+
 Sign a wildcard certificate for extra hostnames (needed for multi-store setups):
 
 ```bash
