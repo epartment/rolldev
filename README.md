@@ -625,7 +625,50 @@ None open.
 
 ### Medium
 
-None open.
+**M13. Every `roll` call that runs a command in a container takes 1.6 to 1.9 seconds before that
+command starts** — `utils/config.sh:190,200,242,251,309,578`, `utils/registry.sh:168,213`,
+`bin/roll:52`, `commands/clinotty.cmd:14`. **Verified** (0.8.7, macOS, bash 3.2, Apple Silicon).
+
+Nobody notices it on one call, but a script pays it every time: a test script with more than 1,200
+container calls spent about 40 of its 65 minutes on it, and took 16 to 21 minutes after it switched
+to `docker exec`. Most of the time does not go to Docker. One `roll clinotty true` in a `magento2`
+project, median of five runs:
+
+| Step | Runs | Total |
+|---|---|---|
+| Loading the configuration (`loadRollConfig`) | 4 | 970 ms |
+| Building the command registry (`initializeRegistry`) | 2 | 415 ms |
+| `docker compose version` | 2 | 135 ms |
+| `docker compose exec`, the command included | 1 | 100 ms |
+| Sourcing the libraries | 2 | 40 ms |
+| `docker system info`, the Traefik lookup, choosing the fragments | 1 | 95 ms |
+| **Whole call** | | **about 1.77 s** |
+
+Two causes:
+
+- **Lookups that fork.** `findConfigIndex`, `findSchemaIndex`, `getSchema` and `findCommandIndex`
+  return their answer with `echo`, so every caller runs them in a `$(…)` subshell: several for each
+  of the 73 schema keys and each line of `.env.roll`, on every load. Registering a command forks for
+  `basename` and for the index, once per `.cmd` file.
+- **The same work several times.** `bin/roll` loads the whole configuration in a subshell only to
+  learn `ROLL_ENV_TYPE` (`renderEnvType`), and the command file then loads it again. `roll clinotty`
+  starts a second `roll` (`roll env exec`), which repeats all of it, the registry included. `roll cli`
+  does the same, and the wrappers around both (`roll magento`, `roll composer`) start a third.
+
+Ways to fix it, cheapest first:
+
+1. **Return lookups in a variable instead of `echo`**, and use `${file##*/}` instead of `basename`.
+   Tried on a scratch copy, about ten changed lines: 0.73 s instead of 1.77 s, with the same
+   `roll env config` output. Not tried on Linux, and not yet with the other environment types.
+2. **Load the configuration once per process.** Read only `ROLL_ENV_TYPE` before dispatch, or load in
+   the main shell and let the command reuse it. Not tried; after step 1 it should save about 0.15 s.
+3. **Let the exec wrappers skip the second `roll`**: find the running container by its Compose labels
+   and call `docker exec` directly. That lookup plus `docker exec` takes 0.06 s. It has to keep what
+   `roll env exec` gives today: user, TTY, working directory, exit status and the error for a stopped
+   environment.
+
+Until then, a script that makes many container calls can do step 3 itself; see
+[Troubleshooting](#troubleshooting).
 
 ### Low
 
@@ -690,6 +733,7 @@ line-audited, and neither backup nor restore was executed against a live environ
 | `Environment config could not be found` | No `.env.roll` in the current directory or any parent | Run `roll env-init <name> <type>` from the project root |
 | `docker compose version should be 2.2.3 or higher` | Compose v1, or the plugin is missing | Install the Compose v2 plugin; `docker-compose` (hyphenated) is not used |
 | `invalid project name "…"` from `roll env up` | `ROLL_ENV_NAME` contains uppercase or an illegal character | Lowercase it in `.env.roll`; note the rename orphans the old volumes |
+| A script with many `roll clinotty`, `roll cli` or `roll magento` calls is slow although each command is fast | Every call spends 1.6 to 1.9 seconds starting up (**M13**) | Put several commands in one `roll clinotty sh -c '…'`, or call the container directly: `docker exec -i -u www-data "$(docker ps -q --filter label=com.docker.compose.project=<ROLL_ENV_NAME> --filter label=com.docker.compose.service=php-fpm)" <command>` |
 | Environment comes up on an empty database after a rename | `ROLL_ENV_NAME` is the Compose project name and prefixes every named volume | Bring the environment down, copy `oldname_dbdata` to `newname_dbdata`, bring it up |
 | `port is already allocated` on `php-fpm` | `ROLL_BROWSERSYNC=1` publishes fixed host ports on that service — the only fragment that publishes any | Set `ROLL_BROWSERSYNC=0`; verify with `roll env config \| grep published`. See `FEATURE-REQUESTS.md` H2 |
 | A command run right after `roll env up` fails to connect to the DB or search engine | No fragment declares a `healthcheck:` and `up` does not pass `--wait`, so it returns when containers *start* | Retry with a wait loop against the service. See `FEATURE-REQUESTS.md` H1 |
