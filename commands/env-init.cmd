@@ -24,12 +24,12 @@ promptInput ROLL_ENV_NAME "roll env-init <name> <type>" "An environment name was
 # The env name becomes the Docker Compose project name, which rejects anything but lowercase
 # alphanumerics, hyphens, and underscores, starting with a letter or number. Catch it here instead
 # of letting it fail later with a Docker error that names neither RollDev nor .env.roll.
-while [[ ! "${ROLL_ENV_NAME}" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; do
+while ! isValidEnvName "${ROLL_ENV_NAME}"; do
   if ! isInteractive; then
-    fatal "Environment name \"${ROLL_ENV_NAME}\" is invalid: it becomes the Docker Compose project name, which must match ^[a-z0-9][a-z0-9_-]*\$ (lowercase alphanumeric characters, hyphens, and underscores, starting with a letter or number)."
+    fatal "Environment name \"${ROLL_ENV_NAME}\" is invalid: it becomes the Docker Compose project name, which must match ${ROLL_ENV_NAME_PATTERN} (${ROLL_ENV_NAME_RULE})."
   fi
   ROLL_ENV_NAME=""
-  promptInput ROLL_ENV_NAME "roll env-init <name> <type>" "Invalid environment name; it must match ^[a-z0-9][a-z0-9_-]*\$ (lowercase alphanumeric characters, hyphens, and underscores, starting with a letter or number):"
+  promptInput ROLL_ENV_NAME "roll env-init <name> <type>" "Invalid environment name; it must match ${ROLL_ENV_NAME_PATTERN} (${ROLL_ENV_NAME_RULE}):"
 done
 
 ROLL_ENV_TYPE="${ROLL_PARAMS[1]:-}"

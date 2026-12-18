@@ -193,6 +193,16 @@ function getSchema() {
     fi
 }
 
+## The env name becomes the Docker Compose project name, which only accepts lowercase alphanumerics,
+## hyphens and underscores, starting with a letter or number. Every caller that accepts an env name
+## validates it here so the rule cannot drift between commands.
+ROLL_ENV_NAME_PATTERN='^[a-z0-9][a-z0-9_-]*$'
+ROLL_ENV_NAME_RULE='lowercase alphanumeric characters, hyphens, and underscores, starting with a letter or number'
+
+function isValidEnvName() {
+    [[ "$1" =~ $ROLL_ENV_NAME_PATTERN ]]
+}
+
 ## Validate configuration value against schema
 function validateConfigValue() {
     local key="$1"
@@ -221,8 +231,8 @@ function validateConfigValue() {
                 error "Configuration $key is required but empty"
                 return 1
             fi
-            if [[ "$key" == "ROLL_ENV_NAME" && -n "$value" && ! "$value" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
-                fatal "ROLL_ENV_NAME=\"$value\" is invalid: it becomes the Docker Compose project name, which must match ^[a-z0-9][a-z0-9_-]*\$ (lowercase alphanumeric characters, hyphens, and underscores, starting with a letter or number). Note that the env name also prefixes every named volume, so renaming an existing environment orphans its old volumes and it comes up on an empty database."
+            if [[ "$key" == "ROLL_ENV_NAME" && -n "$value" ]] && ! isValidEnvName "$value"; then
+                fatal "ROLL_ENV_NAME=\"$value\" is invalid: it becomes the Docker Compose project name, which must match ${ROLL_ENV_NAME_PATTERN} (${ROLL_ENV_NAME_RULE}). Note that the env name also prefixes every named volume, so renaming an existing environment orphans its old volumes and it comes up on an empty database."
             fi
             ;;
         integer)
