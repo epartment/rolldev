@@ -1,7 +1,4 @@
 
-x-volumes: &volumes
-  - ${ROLL_HOME_DIR}/ssl/certs:/home/certs
-
 services:
   nginx:
     environment:
@@ -24,4 +21,3 @@ services:
         Host(`watch.${TRAEFIK_SUBDOMAIN}.${TRAEFIK_DOMAIN}`)
       - traefik.http.services.${ROLL_ENV_NAME}-watch.loadbalancer.server.port=8000
       - traefik.docker.network=${ROLL_ENV_NAME}_default
-    volumes: *volumes

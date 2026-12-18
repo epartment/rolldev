@@ -8,10 +8,8 @@ services:
       - traefik.http.routers.${ROLL_ENV_NAME}-allure.rule=Host(`allure.${TRAEFIK_DOMAIN}`)
       - traefik.http.services.${ROLL_ENV_NAME}-allure.loadbalancer.server.port=4040
       - traefik.docker.network=${ROLL_ENV_NAME}_default
-      # TODO; configure the Allure API; these rules result in allure sub-domain no longer routing
-      # - traefik.http.routers.${ROLL_ENV_NAME}-allure-api.tls=true
-      # - traefik.http.routers.${ROLL_ENV_NAME}-allure-api.rule=Host(`allure-api.${TRAEFIK_DOMAIN}`)
-      # - traefik.http.services.${ROLL_ENV_NAME}-allure-api.loadbalancer.server.port=5050
+      # The Allure API (port 5050) is deliberately not routed: a second router and service for it
+      # stopped the allure sub-domain from routing at all.
     volumes:
       - allure-results:/app/allure-results
     environment:

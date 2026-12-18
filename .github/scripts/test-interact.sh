@@ -10,7 +10,7 @@ export ROLL_DIR
 . "$ROLL_DIR/utils/interact.sh"
 
 pass=0; fail=0
-check() { if [[ "$2" == "$3" ]]; then echo "  PASS  $1"; pass=$((pass+1)); else echo "  FAIL  $1 (got '$2', want '$3')"; fail=$((fail+1)); fi; }
+check() { if [[ "$2" == "$3" ]]; then echo "  PASS  $1"; pass=$((pass + 1)); else echo "  FAIL  $1 (got '$2', want '$3')"; fail=$((fail + 1)); fi; }
 
 echo "== isInteractive with stdin from /dev/null =="
 if isInteractive; then r=interactive; else r=non-interactive; fi
@@ -21,7 +21,7 @@ echo "== preset value short-circuits, gum never invoked =="
 ORIG_PATH="$PATH"
 export PATH=/usr/bin:/bin
 MYVAR="already-set"
-out=$(promptInput MYVAR "--name" "Name:" 2>&1); st=$?
+promptInput MYVAR "--name" "Name:" >/dev/null 2>&1; st=$?
 check "promptInput exit status" "$st" "0"
 check "promptInput left value intact" "$MYVAR" "already-set"
 
