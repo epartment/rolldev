@@ -120,9 +120,13 @@ function version() {
 }
 
 ## versionAtLeast <installed> <required>
-## True when the installed dotted version is at least the required one.
+## True when the installed dotted version is at least the required one. The integers are compared in
+## base 10: a 0.x version prints with a leading zero, which `[[ -ge ]]` would read as octal.
 function versionAtLeast() {
-  [[ "$(version "$1")" -ge "$(version "$2")" ]]
+  local installed required
+  installed="$(version "$1")"
+  required="$(version "$2")"
+  (( 10#${installed} >= 10#${required} ))
 }
 
 ## capitalize the first letter of a string; bash 3.2 compatible

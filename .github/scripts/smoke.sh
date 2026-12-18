@@ -184,6 +184,11 @@ for dir in "${TMP_DIR}/stack/sub" "${TMP_DIR}/stack/sub/deeper"; do
   [[ "${out}" == "${TMP_DIR}/stack" ]] || fail "locateEnvPath from ${dir} returned ${out}, not ${TMP_DIR}/stack"
 done
 
+## A 0.x version prints as an integer with a leading zero, which an arithmetic test reads as octal
+>&3 echo "+ versionAtLeast compares 0.x versions in base 10"
+out="$(with_config_utils 'versionAtLeast 0.18.1 0.15.0 && echo yes; versionAtLeast 0.9.0 0.14.0 || echo no' 2>&1)"
+[[ "${out}" == "$(printf 'yes\nno')" ]] || fail "versionAtLeast returned: ${out}"
+
 ## Docker-free commands must not touch docker at all, and a Docker command must check it first. A
 ## docker stub first on PATH records every call and reports no compose version.
 >&3 echo "+ Docker checks run only for commands that use Docker"
