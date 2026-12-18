@@ -15,11 +15,6 @@
 ROLL_CONTAINER_USER="www-data"
 ROLL_CONTAINER_WEB_ROOT="/var/www/html"
 
-## The SSH tunnel container of the shared services (docker/docker-compose.yml), through which host
-## tools such as TablePlus and a VNC client reach an environment's containers
-ROLL_TUNNEL_HOST="tunnel.roll.test"
-ROLL_TUNNEL_PORT=2222
-
 ## findServiceContainer <service> [<container number>]
 ## Sets SERVICE_CONTAINER_ID to the full id of the running container of <service> in this
 ## environment, or to an empty string when there is none. With several replicas it picks the given

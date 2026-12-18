@@ -28,8 +28,6 @@ ROLL_CA_KEYCHAIN_DARWIN="/Library/Keychains/System.keychain"
 ## terminal to ask for sudo. assertRollDevInstall re-runs the install on the next interactive call.
 ROLL_CA_MIGRATION_PENDING="${ROLL_HOME_DIR}/.ca-migration-pending"
 
-ROLL_TUNNEL_HOST="tunnel.roll.test"
-ROLL_TUNNEL_PORT=2222
 ROLL_TUNNEL_KEY="${ROLL_HOME_DIR}/tunnel/ssh_key"
 ROLL_TUNNEL_KEY_BITS=2048
 
@@ -52,12 +50,24 @@ function rollServiceDomain() {
   echo "${domain}"
 }
 
-function rollCaNameConstraints() {
-  local domain constraints="critical,permitted;DNS:.test,permitted;DNS:test"
-  domain="$(rollServiceDomain)"
+## The DNS names a newly created root CA permits, one per line: .test, plus ROLL_SERVICE_DOMAIN when
+## it lies outside .test.
+function rollCaIntendedDomains() {
+  local domain
+  domain="$(rollServiceDomain)" || return 1
+  printf '%s\n' .test test
   if [[ "${domain}" != "test" && "${domain}" != *.test ]]; then
-    constraints+=",permitted;DNS:${domain}"
+    echo "${domain}"
   fi
+}
+
+## The nameConstraints value for a new root CA: the intended DNS names, every IP address excluded.
+function rollCaNameConstraints() {
+  local domain domains constraints="critical"
+  domains="$(rollCaIntendedDomains)" || return 1
+  while IFS= read -r domain; do
+    constraints+=",permitted;DNS:${domain}"
+  done <<< "${domains}"
   echo "${constraints},excluded;IP:0.0.0.0/0.0.0.0,excluded;IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0"
 }
 
@@ -68,18 +78,6 @@ function rollCaPermittedDomains() {
     /Excluded:|X509v3|Signature Algorithm/ { permitted = 0 }
     permitted && /DNS:/ { gsub(/^[ \t]+|[ \t]+$/, ""); sub(/^DNS:/, ""); print }
   '
-}
-
-## The DNS names a newly created root CA permits, one per line (the DNS part of rollCaNameConstraints).
-function rollCaIntendedDomains() {
-  local constraints entry entries
-  constraints="$(rollCaNameConstraints)" || return 1
-  IFS=',' read -r -a entries <<< "${constraints}"
-  for entry in "${entries[@]}"; do
-    if [[ "${entry}" == permitted\;DNS:* ]]; then
-      echo "${entry#permitted;DNS:}"
-    fi
-  done
 }
 
 ## The names in one certificate's SANs (rollCertificateSans format) that a CA with the given permitted
@@ -457,7 +455,7 @@ function replaceRollCaFiles() {
 ## Make sure the root CA exists, is constrained and is trusted.
 ## usage: ensureRollCa [--regenerate]
 function ensureRollCa() {
-  local regenerate="${1:-}" reason=""
+  local regenerate="${1:-}" reason="" outside="" line
 
   if [[ ! -f "${ROLL_CA_CERT}" ]]; then
     createRollCa || fatal "Could not create the root CA in ${ROLL_CA_DIR}."
@@ -467,13 +465,14 @@ function ensureRollCa() {
     if [[ "${regenerate}" == "--regenerate" ]]; then
       migrateRollCa "${reason}" || fatal "The root CA was not replaced."
       rm -f "${ROLL_CA_MIGRATION_PENDING}"
-    elif [[ -n "${reason}" ]] && isInteractive && [[ -n "$(rollCertificatesOutsideNewCa)" ]]; then
+    elif [[ -n "${reason}" ]] && isInteractive && outside="$(rollCertificatesOutsideNewCa)" \
+      && [[ -n "${outside}" ]]; then
       ## A constrained CA would break these certificates, so replacing it is the user's call
       warning "The RollDev root CA ${reason}, so its key can issue certificates this machine trusts for" \
         "any website. It was not replaced automatically, because a CA limited to .test and" \
         "ROLL_SERVICE_DOMAIN could not issue these existing certificates, and browsers would reject" \
         "them for the names listed:"
-      rollCertificatesOutsideNewCa | while IFS= read -r line; do warning "  ${line}"; done
+      while IFS= read -r line; do warning "  ${line}"; done <<< "${outside}"
       warning "Move those sites to .test names, then run 'roll install --regenerate-ca'."
     elif [[ -n "${reason}" ]] && isInteractive; then
       if migrateRollCa "${reason}"; then

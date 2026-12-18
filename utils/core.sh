@@ -4,6 +4,11 @@
 ## global service containers to be connected with the project docker network
 DOCKER_PEERED_SERVICES=("traefik" "tunnel" "mailhog")
 
+## The SSH tunnel container of the shared services (docker/docker-compose.yml), through which host
+## tools such as TablePlus and a VNC client reach an environment's containers
+ROLL_TUNNEL_HOST="tunnel.roll.test"
+ROLL_TUNNEL_PORT=2222
+
 ## messaging functions
 function success() {
   >&2 printf "\033[32mSUCCESS\033[0m: %s\n" "$*"
