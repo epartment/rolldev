@@ -45,7 +45,6 @@ ROLL_USAGE=$(cat <<EOF
   # Create a project in a specific directory
   roll magento2-init mystore 2.4.x ~/Sites/
 
-
 \033[33mPrerequisites:\033[0m
   • RollDev services must be running (roll svc up)
   • Magento Marketplace credentials configured globally:
