@@ -177,6 +177,18 @@ function initConfigSchema() {
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_SHELL_CONTAINER); ROLL_CONFIG_SCHEMA_VALUES+=("string:php-fpm")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_SHELL_COMMAND); ROLL_CONFIG_SCHEMA_VALUES+=("string:bash")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_SHELL_DEBUG_CONTAINER); ROLL_CONFIG_SCHEMA_VALUES+=("string:php-debug")
+    ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_DEBUG_CONTAINER); ROLL_CONFIG_SCHEMA_VALUES+=("string:php-debug")
+    ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_DEBUG_COMMAND); ROLL_CONFIG_SCHEMA_VALUES+=("string:bash")
+    ## Empty means `roll debug` works out the host the container reaches the IDE on
+    ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_DEBUG_HOST); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
+    ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_XDEBUG); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:0")
+    ## Per-call switches passed in the environment, optional for the reason given at ROLL_ADVISORIES:
+    ## a schema default would be exported over the value the caller set. USE_SHELL overrides
+    ## ROLL_ENV_SHELL_COMMAND for one `roll shell`, ROLL_TAG_CACHE_TTL is the tag-cache lifetime in
+    ## minutes (60 when unset, 0 refetches), ROLL_ENV_INIT_FORCE=1 lets env-init overwrite .env.roll.
+    ROLL_CONFIG_SCHEMA_KEYS+=(USE_SHELL); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
+    ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_TAG_CACHE_TTL); ROLL_CONFIG_SCHEMA_VALUES+=("integer:optional")
+    ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_INIT_FORCE); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:optional")
     
     # Global service configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_SERVICE_STARTPAGE); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:1")
