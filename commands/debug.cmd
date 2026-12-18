@@ -5,11 +5,8 @@ ROLL_ENV_PATH="$(locateEnvPath)" || exit $?
 loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
 source "${ROLL_DIR}/utils/container.sh"
 
-## set defaults for this command which can be overridden either using exports in the user
-## profile or setting them in the .env.roll configuration on a per-project basis
-ROLL_ENV_DEBUG_COMMAND="${ROLL_ENV_DEBUG_COMMAND:-bash}"
-ROLL_ENV_DEBUG_CONTAINER="${ROLL_ENV_DEBUG_CONTAINER:-php-debug}"
-
+## ROLL_ENV_DEBUG_CONTAINER and ROLL_ENV_DEBUG_COMMAND come from the schema (php-debug, bash) and can
+## be overridden per project in .env.roll
 requireServiceContainer "${ROLL_ENV_DEBUG_CONTAINER}"
 
 ## Xdebug connects back to the host: Docker Desktop (macOS, WSL) names it, on Linux it is the

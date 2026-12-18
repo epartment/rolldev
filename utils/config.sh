@@ -186,6 +186,8 @@ function initConfigSchema() {
     ## Empty means `roll debug` works out the host the container reaches the IDE on
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_DEBUG_HOST); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_XDEBUG); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:0")
+    ## PHP extensions `roll env up` adds with `roll add-php-ext` when it starts the containers
+    ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_EXTRA_PHP_EXT); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ## Per-call switches passed in the environment, optional for the reason given at ROLL_ADVISORIES:
     ## a schema default would be exported over the value the caller set. USE_SHELL overrides
     ## ROLL_ENV_SHELL_COMMAND for one `roll shell`, ROLL_TAG_CACHE_TTL is the tag-cache lifetime in

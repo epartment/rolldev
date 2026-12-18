@@ -30,7 +30,7 @@ fi
 ## which `roll env up` reads the session state through (readMutagenSyncState in utils/container.sh)
 MUTAGEN_VERSION="$(mutagen version 2>/dev/null)" || true
 MUTAGEN_REQUIRE=0.15.0
-if ! test "$(version "${MUTAGEN_VERSION}")" -ge "$(version "${MUTAGEN_REQUIRE}")"; then
+if ! versionAtLeast "${MUTAGEN_VERSION}" "${MUTAGEN_REQUIRE}"; then
   error "Mutagen version ${MUTAGEN_REQUIRE} or greater is required (version ${MUTAGEN_VERSION} is installed)."
   >&2 printf "\nPlease update Mutagen:\n\n  brew upgrade havoc-io/mutagen/mutagen\n\n"
   exit 1
