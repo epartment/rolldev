@@ -67,7 +67,7 @@ function box() {
   ## b and w must be initialised, not merely declared: bash 4.4 and later apply `set -u` inside
   ## arithmetic contexts, so the `((w < ${#l}))` below aborts on an unset w. bash 3.2 treats it as
   ## 0, which is why this only ever failed on Linux.
-  local s=("$@") b="" w=0 use_tput=0
+  local s=("$@") b="" w=0 use_tput=0 l=""
 
   # only enable colors if we have a tty and TERM is set (and not "dumb")
   if [[ -t 1 && -n "${TERM:-}" && "${TERM:-}" != "dumb" ]] && command -v tput >/dev/null 2>&1; then
@@ -97,16 +97,21 @@ function box() {
   return 0
 }
 
+## tput setaf colours the box helpers render their text in
+ROLL_BOX_COLOR_ERROR=1
+ROLL_BOX_COLOR_SUCCESS=2
+ROLL_BOX_COLOR_INFO=7
+
 function boxinfo() {
-  box 7 "$@"
+  box "${ROLL_BOX_COLOR_INFO}" "$@"
 }
 
 function boxsuccess() {
-  box 2 "$@"
+  box "${ROLL_BOX_COLOR_SUCCESS}" "$@"
 }
 
 function boxerror() {
-  box 1 "$@"
+  box "${ROLL_BOX_COLOR_ERROR}" "$@"
 }
 
 ## print a dotted version (up to four numeric parts) as one comparable integer
@@ -182,24 +187,26 @@ function assertDockerRunning {
 
 ## methods to peer global services requiring network connectivity with project networks
 function connectPeeredServices {
+  local svc
   for svc in "${DOCKER_PEERED_SERVICES[@]}"; do
-    echo "Connecting ${svc} to $1 network"
-    (docker network connect "$1" ${svc} 2>&1| grep -v 'already exists in network') || true
+    info "Connecting ${svc} to $1 network"
+    (docker network connect "$1" "${svc}" 2>&1| grep -v 'already exists in network') || true
   done
 }
 
 function disconnectPeeredServices {
+  local svc
   for svc in "${DOCKER_PEERED_SERVICES[@]}"; do
-    echo "Disconnecting ${svc} from $1 network"
-    (docker network disconnect "$1" ${svc} 2>&1| grep -v 'is not connected') || true
+    info "Disconnecting ${svc} from $1 network"
+    (docker network disconnect "$1" "${svc}" 2>&1| grep -v 'is not connected') || true
   done
 }
 
-# Probe the registry that `svc pull` actually needs, with a 3-second timeout.
-# Accept any HTTP response as proof of reachability (even 401 proves we reached the server).
-# Do not use -f so 401 is treated as successful connection.
+## Prints "true" when the registry roll's images come from (ROLL_IMAGE_REPOSITORY) answers within
+## three seconds, otherwise "false". Any HTTP response counts, a 401 included, so curl runs without
+## -f. Answers on stdout rather than by exit status because command packs test `$(isOnline) == true`.
 function isOnline() {
-  if curl -s -m 3 -o /dev/null "https://ghcr.io/v2/" 2>/dev/null; then
+  if curl -s -m 3 -o /dev/null "https://$(imageRegistryHost)/v2/" 2>/dev/null; then
     echo "true"
   else
     echo "false"

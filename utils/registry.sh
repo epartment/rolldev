@@ -16,7 +16,7 @@ ROLL_REGISTRY_PRIORITIES=()
 ROLL_REGISTRY_INITIALIZED=0
 
 # Real category/description metadata is parsed from `.help` file headers (see
-# extractCommandMetadata below) and is only ever loaded on demand by loadRegistryMetadata - never
+# readCommandMetadataHeader below) and is only ever loaded on demand by loadRegistryMetadata - never
 # during initializeRegistry, which runs on every `roll` dispatch. This flag tracks whether that
 # lazy pass has happened yet for the current registry snapshot.
 ROLL_REGISTRY_METADATA_LOADED=0
@@ -75,33 +75,11 @@ function findCommandIndex() {
     done
 }
 
-## Read the `## @description:` / `## @category:` header a `.help` file may carry in its first 5
-## lines and echo the requested field. One grep per file (see readCommandMetadataHeader below,
-## which this delegates to), and only ever called from loadRegistryMetadata - never from
-## registerCommand/scanCommandDirectory, so it does not run during normal command dispatch.
-## A missing file or missing header degrades gracefully: empty description, "general" category -
-## RECLU's `.help` files predate this convention and are expected to hit that fallback.
-function extractCommandMetadata() {
-    local help_file="$1"
-    local metadata_type="$2"
-
-    readCommandMetadataHeader "$help_file"
-
-    case "$metadata_type" in
-        description)
-            echo "$ROLL_METADATA_DESCRIPTION"
-            ;;
-        category)
-            echo "$ROLL_METADATA_CATEGORY"
-            ;;
-        *)
-            echo ""
-            ;;
-    esac
-}
-
-## Parse both metadata fields from a help file in a single grep pass, setting
-## ROLL_METADATA_DESCRIPTION and ROLL_METADATA_CATEGORY (category defaults to "general").
+## Parse the `## @description:` / `## @category:` header a `.help` file may carry in its first 5
+## lines, in a single grep pass, setting ROLL_METADATA_DESCRIPTION and ROLL_METADATA_CATEGORY.
+## Only loadRegistryMetadata calls it, so it never runs during normal command dispatch. A missing
+## file or header leaves the description empty and the category "general"; RECLU's `.help` files
+## predate this convention and are expected to hit that fallback.
 function readCommandMetadataHeader() {
     local help_file="$1"
     local header line
@@ -333,24 +311,14 @@ function listCommandsByCategory() {
     # Get unique categories if no specific category requested
     if [[ -z "$target_category" ]]; then
         local categories=()
-        local i=0
-        while [[ $i -lt ${#ROLL_REGISTRY_CATEGORIES[@]} ]]; do
-            local category="${ROLL_REGISTRY_CATEGORIES[$i]}"
-            local found=0
-            local existing_category
-            for existing_category in "${categories[@]}"; do
-                if [[ "$existing_category" == "$category" ]]; then
-                    found=1
-                    break
-                fi
-            done
-            [[ $found -eq 0 ]] && categories+=("$category")
-            i=$((i + 1))
+        local category
+        for category in "${ROLL_REGISTRY_CATEGORIES[@]}"; do
+            containsElement "$category" "${categories[@]}" || categories+=("$category")
         done
         
         # Display all categories
         for category in "${categories[@]}"; do
-            echo -e "\033[33m$(capitalize "$category") Commands:\033[0m"
+            printf '\033[33m%s Commands:\033[0m\n' "$(capitalize "$category")"
             listCommandsByCategory "$category"
             echo ""
         done
@@ -396,15 +364,15 @@ function refreshRegistry() {
 
 ## Display registry statistics
 function showRegistryStats() {
-    initializeRegistry
     loadRegistryMetadata
 
-    echo -e "\033[33mCommand Registry Statistics:\033[0m"
+    printf '\033[33m%s\033[0m\n' "Command Registry Statistics:"
     echo "  Total commands: ${#ROLL_REGISTRY_COMMANDS[@]}"
     
     # Count by category
     local categories=()
     local category_counts=()
+    local existing_category
     local i=0
     
     while [[ $i -lt ${#ROLL_REGISTRY_CATEGORIES[@]} ]]; do

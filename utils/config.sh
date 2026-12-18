@@ -10,6 +10,10 @@ ROLL_CONFIG_CACHE_KEYS=()
 ROLL_CONFIG_CACHE_VALUES=()
 ROLL_CONFIG_LOADED_FILES=()
 
+## Where roll's images are published, unless ROLL_IMAGE_REPOSITORY says otherwise. Code that runs
+## without a configuration load falls back to this name rather than repeating the literal.
+ROLL_IMAGE_REPOSITORY_DEFAULT="ghcr.io/epartment/roll"
+
 # Configuration schema using indexed arrays
 ROLL_CONFIG_SCHEMA_KEYS=()
 ROLL_CONFIG_SCHEMA_VALUES=()
@@ -201,7 +205,7 @@ function initConfigSchema() {
     
     # System configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_RESTART_POLICY); ROLL_CONFIG_SCHEMA_VALUES+=("string:always")
-    ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_IMAGE_REPOSITORY); ROLL_CONFIG_SCHEMA_VALUES+=("string:ghcr.io/epartment/roll")
+    ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_IMAGE_REPOSITORY); ROLL_CONFIG_SCHEMA_VALUES+=("string:${ROLL_IMAGE_REPOSITORY_DEFAULT}")
 }
 
 ## The env name becomes the Docker Compose project name, which only accepts lowercase alphanumerics,
@@ -470,7 +474,7 @@ function loadRollConfig() {
     # Set system-specific exports
     export USER_ID="${UID}"
     export GROUP_ID="$(id -g)"
-    export OSTYPE="${OSTYPE}"
+    export OSTYPE
     
     # Validate environment type before anything derives from it
     if ! assertValidEnvType; then
@@ -850,7 +854,7 @@ function collectMissingVersionPins() {
     while [[ $i -lt ${#requirements[@]} ]]; do
         toggle="${requirements[$i]%%:*}"
         version_key="${requirements[$i]##*:}"
-        eval "toggle_value=\${${toggle}:-0}"
+        toggle_value="${!toggle:-0}"
 
         if [[ "${toggle_value}" == "1" ]] && ! isVersionPinned "${version_key}"; then
             ROLL_MISSING_PINS+=("${version_key}")
@@ -1011,34 +1015,21 @@ function getConfig() {
     fi
 }
 
-## Set configuration value
-function setConfig() {
-    local key="$1"
-    local value="$2"
-    
-    if validateConfigValue "$key" "$value"; then
-        setConfigValue "$key" "$value"
-        return 0
-    else
-        return 1
-    fi
-}
-
 ## Display configuration summary
 function showConfig() {
     local filter="${1:-}"
     
-    echo -e "\033[33mRoll Configuration:\033[0m"
+    printf '\033[33m%s\033[0m\n' "Roll Configuration:"
     echo "Environment: ${ROLL_ENV_NAME:-<not set>} (${ROLL_ENV_TYPE:-<not set>})"
     echo "Platform: ${ROLL_ENV_SUBT:-<not set>}"
     
     # Show loaded configuration files
     if [[ ${#ROLL_CONFIG_LOADED_FILES[@]} -gt 0 ]]; then
         echo ""
-        echo -e "\033[33mLoaded configuration files:\033[0m"
+        printf '\033[33m%s\033[0m\n' "Loaded configuration files:"
         local loaded_file
         for loaded_file in "${ROLL_CONFIG_LOADED_FILES[@]}"; do
-            if [[ "$loaded_file" =~ ${ROLL_HOME_DIR} ]]; then
+            if [[ "$loaded_file" == "${ROLL_HOME_DIR}"/* ]]; then
                 echo "  ${loaded_file} (global)"
             else
                 echo "  ${loaded_file} (project)"
@@ -1102,11 +1093,5 @@ function checkConfigConflicts() {
         errors=$((errors + 1))
     fi
     
-    return $errors
+    [[ $errors -eq 0 ]]
 }
-
-## Legacy compatibility wrapper - replace old loadEnvConfig calls
-function loadEnvConfig() {
-    local env_path="$1"
-    loadRollConfig "$env_path"
-} 

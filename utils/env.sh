@@ -44,18 +44,17 @@ function locateEnvPath () {
     echo "${env_path}"
 }
 
-# Legacy function - now uses centralized config system
+## loadEnvConfig <project path>
+## Load the project's configuration (loadRollConfig in utils/config.sh) and export ROLL_ENV_PATH, so
+## docker compose and nested roll calls see the same project.
 function loadEnvConfig () {
-    local ROLL_ENV_PATH="${1}"
-    
-    # Load new centralized configuration
-    if ! loadRollConfig "${ROLL_ENV_PATH}"; then
+    local env_path="${1}"
+
+    if ! loadRollConfig "${env_path}"; then
         return 1
     fi
-    
-    # Set global environment path for backward compatibility
-    export ROLL_ENV_PATH="${ROLL_ENV_PATH}"
-    
+
+    export ROLL_ENV_PATH="${env_path}"
     return 0
 }
 
@@ -76,20 +75,21 @@ function renderEnvType() {
     fi
 }
 
+## Print the init.env template for ROLL_ENV_TYPE; a user or project template wins over the built-in one.
 function fetchEnvInitFile () {
-    local envInitPath=""
+    local env_init_path="" candidate=""
 
-    for ENV_INIT_PATH in \
+    for candidate in \
         "${ROLL_DIR}/environments/${ROLL_ENV_TYPE}/init.env" \
         "${ROLL_HOME_DIR}/environments/${ROLL_ENV_TYPE}/init.env" \
         "${ROLL_ENV_PATH}/.roll/environments/${ROLL_ENV_TYPE}/init.env"
     do
-        if [[ -f "${ENV_INIT_PATH}" ]]; then
-            envInitPath="${ENV_INIT_PATH}"
+        if [[ -f "${candidate}" ]]; then
+            env_init_path="${candidate}"
         fi
     done
 
-    echo $envInitPath
+    echo "${env_init_path}"
 }
 
 function fetchValidEnvTypes () {
@@ -102,18 +102,18 @@ function fetchValidEnvTypes () {
 
 function assertValidEnvType () {
     if [[ ! -f "${ROLL_DIR}/environments/${ROLL_ENV_TYPE}/${ROLL_ENV_TYPE}.base.yml" ]]; then
-        >&2 echo -e "\033[31mInvalid environment type \"${ROLL_ENV_TYPE}\" specified.\033[0m"
+        error "Invalid environment type \"${ROLL_ENV_TYPE}\" specified."
         return 1
     fi
 }
 
 function appendEnvPartialIfExists () {
-    local PARTIAL_NAME="${1}"
-    local PARTIAL_PATH=""
-    local PARTIAL_DIR=""
-    local SUFFIX=""
+    local partial_name="${1}"
+    local partial_path=""
+    local partial_dir=""
+    local suffix=""
 
-    local PARTIAL_DIRS=(
+    local partial_dirs=(
         "${ROLL_DIR}/environments/includes"
         "${ROLL_DIR}/environments/${ROLL_ENV_TYPE}"
         "${ROLL_HOME_DIR}/environments/includes"
@@ -122,16 +122,16 @@ function appendEnvPartialIfExists () {
 
     # WSL2 is Linux, so it also needs the .linux.yml fragments; a future
     # .wsl.yml fragment is layered last so it can override the linux one.
-    local SUFFIXES=("base" "${ROLL_ENV_SUBT}")
+    local suffixes=("base" "${ROLL_ENV_SUBT}")
     if [[ "${ROLL_ENV_SUBT}" == "wsl" ]]; then
-        SUFFIXES=("base" "linux" "wsl")
+        suffixes=("base" "linux" "wsl")
     fi
 
-    for PARTIAL_DIR in "${PARTIAL_DIRS[@]}"; do
-        for SUFFIX in "${SUFFIXES[@]}"; do
-            PARTIAL_PATH="${PARTIAL_DIR}/${PARTIAL_NAME}.${SUFFIX}.yml"
-            if [[ -f "${PARTIAL_PATH}" ]]; then
-                DOCKER_COMPOSE_ARGS+=("-f" "${PARTIAL_PATH}")
+    for partial_dir in "${partial_dirs[@]}"; do
+        for suffix in "${suffixes[@]}"; do
+            partial_path="${partial_dir}/${partial_name}.${suffix}.yml"
+            if [[ -f "${partial_path}" ]]; then
+                DOCKER_COMPOSE_ARGS+=("-f" "${partial_path}")
             fi
         done
     done
