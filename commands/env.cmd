@@ -219,8 +219,13 @@ if [[ "${ROLL_PARAMS[0]}" == "pull" || "${ROLL_PARAMS[0]}" == "up" ]]; then
 fi
 
 if [[ ("${ROLL_PARAMS[0]}" == "up" || "${ROLL_PARAMS[0]}" == "start") && -n "${ROLL_EXTRA_PHP_EXT}" ]]; then
-  info "Adding additional PHP extension, This may take a while... (output hidden)"
-  roll add-php-ext "${ROLL_EXTRA_PHP_EXT}" > /dev/null 2>&1
+  info "Adding additional PHP extension(s) ${ROLL_EXTRA_PHP_EXT}, this may take a while... (output hidden)"
+  ## Space- or comma-separated; each extension must reach install-php-extensions as its own argument.
+  read -r -a ROLL_EXTRA_PHP_EXT_LIST <<< "${ROLL_EXTRA_PHP_EXT//,/ }"
+  if ! "${ROLL_DIR}/bin/roll" add-php-ext "${ROLL_EXTRA_PHP_EXT_LIST[@]}" > /dev/null 2>&1; then
+    warning "Adding ROLL_EXTRA_PHP_EXT (${ROLL_EXTRA_PHP_EXT}) failed;" \
+      "run 'roll add-php-ext ${ROLL_EXTRA_PHP_EXT_LIST[*]}' to see why"
+  fi
 fi
 
 ## resume mutagen sync if available and php-fpm container id hasn't changed
