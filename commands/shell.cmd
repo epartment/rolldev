@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
 [[ ! ${ROLL_DIR} ]] && >&2 echo -e "\033[31mThis script is not intended to be run directly!\033[0m" && exit 1
 
-## ROLL_ENV_SHELL_COMMAND from the global ~/.roll/.env is already loaded (schema-validated) by
-## loadEnvConfig below, which reads that same file before applying project-level overrides.
 ROLL_ENV_PATH="$(locateEnvPath)" || exit $?
 loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
+source "${ROLL_DIR}/utils/container.sh"
 
-## set defaults for this command which can be overridden either using exports in the user
-## profile or setting them in the .env.roll configuration on a per-project basis
-ROLL_ENV_SHELL_COMMAND=${USE_SHELL:-${ROLL_ENV_SHELL_COMMAND:-bash}}
-ROLL_ENV_SHELL_CONTAINER=${ROLL_ENV_SHELL_CONTAINER:-php-fpm}
+## USE_SHELL is a per-invocation override from the caller's environment (`USE_SHELL=fish roll shell`,
+## see docs/configuration/alternative-shells.md), not a configuration key
+ROLL_ENV_SHELL_COMMAND="${USE_SHELL:-${ROLL_ENV_SHELL_COMMAND}}"
 
 ## allow return codes from sub-process to bubble up normally
 trap '' ERR
 
-"${ROLL_DIR}/bin/roll" env exec -u www-data "${ROLL_ENV_SHELL_CONTAINER}" \
+serviceExec -u "${ROLL_CONTAINER_USER}" "${ROLL_ENV_SHELL_CONTAINER}" \
     "${ROLL_ENV_SHELL_COMMAND}" "${ROLL_PARAMS[@]}" "$@"
