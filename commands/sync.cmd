@@ -23,7 +23,7 @@ fi
 ## attempt to install mutagen if not already present
 if ! command -v mutagen >/dev/null 2>&1; then
   warning "Mutagen could not be found; attempting install via brew."
-  brew install havoc-io/mutagen/mutagen
+  brew install mutagen-io/mutagen/mutagen
 fi
 
 ## verify mutagen version constraint; 0.15 is the first release whose `sync list` takes --template,
@@ -32,7 +32,7 @@ MUTAGEN_VERSION="$(mutagen version 2>/dev/null)" || true
 MUTAGEN_REQUIRE=0.15.0
 if ! versionAtLeast "${MUTAGEN_VERSION}" "${MUTAGEN_REQUIRE}"; then
   error "Mutagen version ${MUTAGEN_REQUIRE} or greater is required (version ${MUTAGEN_VERSION} is installed)."
-  >&2 printf "\nPlease update Mutagen:\n\n  brew upgrade havoc-io/mutagen/mutagen\n\n"
+  >&2 printf "\nPlease update Mutagen:\n\n  brew upgrade mutagen-io/mutagen/mutagen\n\n"
   exit 1
 fi
 
