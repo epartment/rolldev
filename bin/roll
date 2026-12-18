@@ -34,17 +34,18 @@ declare ROLL_CMD_EXEC=
 declare ROLL_CMD_HELP=
 ## Commands that receive every argument, flags and --help included, untouched in "$@". Kept on one
 ## line: .github/scripts/test-syntax.sh reads this list from this line.
-declare ROLL_CMD_ANYARGS=(install svc env db redis sync shell debug rootnotty rootshell clinotty root node npm cli copyfromcontainer copytocontainer composer grunt magento magerun mydumper myloader backup restore restore-full duplicate magento2-init epartment-init pull tapsync status describe registry doctor image-cleanup)
+declare ROLL_CMD_ANYARGS=(install magepack svc env db redis sync shell debug rootnotty rootshell clinotty root node npm cli copyfromcontainer copytocontainer composer grunt magento magerun mydumper myloader backup restore restore-full duplicate magento2-init epartment-init pull tapsync status describe registry doctor image-cleanup)
 ## Commands that never call docker, so they skip the Docker and Compose checks. Every other command,
 ## including a project, user or RECLU command roll cannot inspect, is checked before it runs.
 declare ROLL_CMD_DOCKERFREE=(version config registry env-init has-command)
 
+## local project directory if running within one; don't fail if it can't be found. Also for a bare
+## `roll`, whose help lists the commands of the project's environment type.
+ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)" || true
+renderEnvType
+
 ## parse first argument as command and determine validity
 if (( $# )); then
-  ## local project directory if running within one; don't fail if it can't be found
-  ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)" || true
-  renderEnvType
-
   ## sets ROLL_CMD_EXEC and ROLL_CMD_HELP, and leaves the registry built for the command
   if findCommand "$1"; then
     ROLL_CMD_VERB="$1"

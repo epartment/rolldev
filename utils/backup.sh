@@ -492,7 +492,10 @@ function restoreVolume() {
         return 1
     fi
 
-    createEnvVolume "$volume_name" || return 1
+    if ! createEnvVolume "$volume_name"; then
+        logMessage ERROR "Could not re-create $volume_name; the restored $service_name data is kept in volume $staging_volume"
+        return 1
+    fi
     if ! docker run --rm --mount source="$staging_volume",target=/from --mount source="$volume_name",target=/to \
         "$BACKUP_HELPER_IMAGE" cp -a /from/. /to/
     then

@@ -62,7 +62,8 @@ function readEnvRollKeys() {
     projectType=""
     traefikDomain=""
     traefikSubDomain=""
-    while IFS='=' read -r key value; do
+    ## `|| [[ -n ... ]]` keeps a last line without a newline, which the config loader accepts too
+    while IFS='=' read -r key value || [[ -n "${key}" ]]; do
         value="${value%$'\r'}"
         case "${key}" in
             ROLL_ENV_NAME)     [[ -n "${projectName}" ]] || projectName="${value}" ;;

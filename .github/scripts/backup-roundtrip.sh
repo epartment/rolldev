@@ -58,7 +58,10 @@ function sql() {
 }
 
 function up() {
-  roll env up -d >/dev/null 2>&1 || fail "roll env up failed"
+  if ! roll env up -d > "${WORK_DIR}/env-up.log" 2>&1; then
+    >&2 cat "${WORK_DIR}/env-up.log"
+    fail "roll env up failed"
+  fi
   local waited=0
   until sql 'SELECT 1' >/dev/null 2>&1; do
     [[ ${waited} -lt 120 ]] || fail "database not ready after 120s"
