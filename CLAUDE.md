@@ -30,9 +30,10 @@ itself, so it is not duplicated in the README.
 
 - **Check the known defects before diagnosing anything.**
   [Known issues & improvement points](README.md#known-issues--improvement-points) documents what is
-  still open, with a verified root cause — currently one finding, a restored search-engine volume
-  coming back unwritable so Elasticsearch will not start. Do not re-derive it, and do not report it
-  as a new discovery. The defects that section used to list (`roll db dump`, `roll registry
+  still open, with a verified root cause — currently two findings, both about speed: **M13**, the
+  start-up cost every `roll` call pays and pays again for each nested `roll`, and **M14**, macOS
+  `roll env up` rebuilding a working Mutagen sync because its connected check no longer matches
+  Mutagen's output. Do not re-derive them, and do not report them as new discoveries. The defects that section used to list (`roll db dump`, `roll registry
   categories` on macOS, magento2 coming up without Varnish or a search engine, images never
   refreshing on Linux) were fixed for 0.8.0 — see [CHANGELOG.md](CHANGELOG.md) rather than expecting
   them to still reproduce.

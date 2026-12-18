@@ -625,6 +625,28 @@ None open.
 
 ### Medium
 
+**M14. On macOS, every `roll env up` and `roll env start` tears down a working Mutagen sync and
+rebuilds it** — `commands/env.cmd:240`. **Verified** (0.8.7, Mutagen 0.18.1, macOS, a `magento2`
+project whose sync was already watching for changes).
+
+The block that decides whether to start the sync counts the lines matching
+`Connection state: Connected` in `roll sync list` and starts the sync unless there are two. Mutagen
+0.18.1 prints `Connected: Yes` for each endpoint instead, so the count is always 0 and the block
+always runs `roll sync start`. That terminates the session and creates a new one
+(`commands/sync.cmd:48-53`), then waits until the new session has finished its first full scan
+(`commands/sync.cmd:57-69`). The paused check in the block above it (`Status: [Paused]`, `env.cmd:229`)
+still matches 0.18.1 output.
+
+A warm `roll env up`, with every container already running, took 34.9 s. With only this grep
+changed to match both wordings it took 7.6 s, so the needless rebuild costs about 27 s on that
+project. A project with more files takes longer, because the full scan is what is being waited on.
+The rest of those 7.6 s is mostly M13 (see "Nested calls" below).
+
+*Suggested fix:* match both wordings, `grep -Ei 'Connection state: Connected|Connected: Yes'`. The
+minimum Mutagen roll accepts is still 0.11.8 (`commands/sync.cmd:24`); whether that release prints
+the old wording was not checked. Stricter still is to read a structured field: Mutagen 0.18 accepts
+`mutagen sync list --template`, but which minimum version supports it was not checked either.
+
 **M13. Every `roll` call that runs a command in a container takes 1.6 to 1.9 seconds before that
 command starts** — `utils/config.sh:190,200,242,251,309,578`, `utils/registry.sh:168,213`,
 `bin/roll:52`, `commands/clinotty.cmd:14`. **Verified** (0.8.7, macOS, bash 3.2, Apple Silicon).
@@ -655,6 +677,50 @@ Two causes:
   starts a second `roll` (`roll env exec`), which repeats all of it, the registry included. `roll cli`
   does the same, and the wrappers around both (`roll magento`, `roll composer`) start a third.
 
+*Nested calls.* Every `roll` started from inside `roll` pays the whole start-up again. Measured on
+0.8.7 from source under `/bin/bash`, in a running `magento2` project, median of three runs, with
+the processes and checks counted by a copy of roll that logs each one:
+
+| Command | Time | `roll` processes | Config loads | `docker compose version` | `docker system info` | Where the extra processes come from |
+|---|---|---|---|---|---|---|
+| `roll version` | 0.64 s (0.31 s outside a project) | 1 | 1 | 1 | 0 | none; the config load is `renderEnvType` alone |
+| `roll has-command clinotty` | 0.79 s | 1 | 1 | 1 | 0 | none, but the registry is built twice |
+| `roll sync list` | 0.88 s | 1 | 2 | 1 | 0 | none; `mutagen sync list` itself takes 9 ms |
+| `roll env ps -q php-fpm` | 1.10 s | 1 | 2 | 1 | 1 | none |
+| `roll clinotty true` | 1.97 s | 2 | 4 | 2 | 1 | `roll env exec` |
+| `roll composer --version` | 2.62 s | 3 | 5 | 3 | 1 | `roll clinotty`, then `roll env exec` |
+| `roll magento --version` | 3.08 s | 3 | 6 | 3 | 2 | `roll cli`, then `roll env exec`; `magerun`, `npm`, `node`, `grunt` and `wp` are built the same way |
+| `roll redis ping` | 3.13 s | 3 | 6 | 3 | 3 | `roll env ps -q redis` (`commands/redis.cmd:23`), then `roll env exec` (`:33`) |
+| `roll db connect -e "SELECT 1"` | 4.24 s | 4 | 8 | 4 | 4 | `roll env ps -q db` (`commands/db.cmd:20`), `roll env exec` to find the client binary (`:41`), `roll env exec` for the client (`:59`); `import` and `dump` are the same |
+| `roll env up`, warm, after the M14 fix | 7.6 s | 7 | 14 | 7 | 3 | two `roll sync list` (`commands/env.cmd:229,240`); `roll root chown` and `roll root chmod` for the SSH agent socket (`:256-257`), each starting a `roll env exec` |
+
+The SSH agent step alone takes about 4 s: the same `env up` without `SSH_AUTH_SOCK` took 3.6 s. One
+`docker exec -u root` running `chown` and `chmod` together takes 0.04 s.
+
+*Checks that run more often than the command needs them.* Each of these repeats in every nested
+`roll` as well:
+
+- `which docker` and `docker compose version` run on every call (`bin/roll:24,30`), including
+  `version`, help, `config`, `registry`, `env-init` and `has-command`, which never talk to Docker.
+- `renderEnvType` loads the whole configuration (`bin/roll:52`) only to choose the environment-type
+  command directories; the command then loads it again. It costs about 0.33 s even for
+  `roll version`.
+- `locateEnvPath` walks up the directory tree three times per process: from `bin/roll:51`, inside
+  `renderEnvType`, and from the command.
+- `findCommand` builds the registry inside `$(…)` (`bin/roll:55`), so the result is lost and
+  `has-command` (`commands/has-command.cmd:16`) and `registry` build it a second time.
+- `assertDockerRunning` (`docker system info`) runs in the wrapper and again in every nested
+  `roll env`, four times for one `roll db connect`.
+- `env.cmd` looks up the Traefik address (`commands/env.cmd:189`) for every subcommand, `exec` and
+  `ps` included. Only the `magepack` and `vuejs` fragments use it, and only when containers are
+  created.
+- `roll status` runs four `docker ps` per global service (`commands/status.cmd:145-148`), 24 calls
+  where one `docker ps` with all four fields would do. It takes 1.75 s.
+
+The nested calls in `commands/env.cmd`, `commands/db.cmd:20`, `commands/redis.cmd:23` and the copy
+commands call a bare `roll` from `PATH` rather than `"${ROLL_DIR}/bin/roll"`. When roll runs from a
+source checkout, those calls therefore run whichever roll is installed.
+
 Ways to fix it, cheapest first:
 
 1. **Return lookups in a variable instead of `echo`**, and use `${file##*/}` instead of `basename`.
@@ -665,7 +731,17 @@ Ways to fix it, cheapest first:
 3. **Let the exec wrappers skip the second `roll`**: find the running container by its Compose labels
    and call `docker exec` directly. That lookup plus `docker exec` takes 0.06 s. It has to keep what
    `roll env exec` gives today: user, TTY, working directory, exit status and the error for a stopped
-   environment.
+   environment. The same helper replaces the nested `roll env ps -q <service>` in `db`, `redis`,
+   `env up` and the copy commands, and lets `db` run its client-binary probe and the client against
+   the container it already found.
+4. **Hand finished checks to nested calls.** Export `ROLL_ENV_PATH`, `ROLL_ENV_TYPE` and a marker that
+   Docker and Compose were already checked, so a nested `roll` skips `docker compose version`,
+   `renderEnvType` and `assertDockerRunning`. Separately, run the Docker checks in `bin/roll` only for
+   commands that use Docker. Not tried.
+5. **Collapse the repeated calls in `env up` and `status`.** Call `mutagen sync list` once and
+   directly in `commands/env.cmd:226-245`, do the SSH socket `chown` and `chmod` in one root exec,
+   look up the Traefik address only for `up`, and read all four fields in one `docker ps` in
+   `commands/status.cmd`. Not tried, apart from the timings above.
 
 Until then, a script that makes many container calls can do step 3 itself; see
 [Troubleshooting](#troubleshooting).
@@ -734,6 +810,7 @@ line-audited, and neither backup nor restore was executed against a live environ
 | `docker compose version should be 2.2.3 or higher` | Compose v1, or the plugin is missing | Install the Compose v2 plugin; `docker-compose` (hyphenated) is not used |
 | `invalid project name "…"` from `roll env up` | `ROLL_ENV_NAME` contains uppercase or an illegal character | Lowercase it in `.env.roll`; note the rename orphans the old volumes |
 | A script with many `roll clinotty`, `roll cli` or `roll magento` calls is slow although each command is fast | Every call spends 1.6 to 1.9 seconds starting up (**M13**) | Put several commands in one `roll clinotty sh -c '…'`, or call the container directly: `docker exec -i -u www-data "$(docker ps -q --filter label=com.docker.compose.project=<ROLL_ENV_NAME> --filter label=com.docker.compose.service=php-fpm)" <command>` |
+| `roll env up` on macOS prints `Waiting for initial synchronization to complete` although the sync was already running, and takes half a minute or more | The connected check does not match Mutagen 0.18 output, so every `up` rebuilds the sync (**M14**) | The rebuild is slow but ends in a working sync. To skip it, apply the one-line grep change from M14 to `commands/env.cmd:240` in your installed copy |
 | Environment comes up on an empty database after a rename | `ROLL_ENV_NAME` is the Compose project name and prefixes every named volume | Bring the environment down, copy `oldname_dbdata` to `newname_dbdata`, bring it up |
 | `port is already allocated` on `php-fpm` | `ROLL_BROWSERSYNC=1` publishes fixed host ports on that service — the only fragment that publishes any | Set `ROLL_BROWSERSYNC=0`; verify with `roll env config \| grep published`. See `FEATURE-REQUESTS.md` H2 |
 | A command run right after `roll env up` fails to connect to the DB or search engine | No fragment declares a `healthcheck:` and `up` does not pass `--wait`, so it returns when containers *start* | Retry with a wait loop against the service. See `FEATURE-REQUESTS.md` H1 |
