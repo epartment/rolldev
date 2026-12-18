@@ -50,10 +50,17 @@ function renderEnvNetworkName() {
     echo "${ROLL_ENV_NAME}_default" | tr '[:upper:]' '[:lower:]'
 }
 
+## renderEnvType
+## Sets ROLL_ENV_TYPE from the .env.roll in ROLL_ENV_PATH, or to empty outside a project, without
+## loading the configuration: dispatch needs only the type, to find the environment-type commands,
+## and the command loads the configuration itself. The project file always sets the type
+## (locateEnvPath requires it), so the global files cannot change it.
 function renderEnvType() {
-    ROLL_ENV_PATH="$(locateEnvPath)" || exit $?
-    loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
-    echo "${ROLL_ENV_TYPE:-}"
+    ROLL_ENV_TYPE=""
+    if [[ -n "${ROLL_ENV_PATH:-}" ]]; then
+        readConfigFileValue "${ROLL_ENV_PATH}/.env.roll" ROLL_ENV_TYPE
+        ROLL_ENV_TYPE="${ROLL_CONFIG_FILE_VALUE}"
+    fi
 }
 
 function fetchEnvInitFile () {

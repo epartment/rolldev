@@ -270,6 +270,42 @@ function setConfigDefault() {
     export "$key"="$constraint"
 }
 
+## parseConfigLine <line>
+## Splits a `KEY=value` line of a config file into ROLL_CONFIG_LINE_KEY and ROLL_CONFIG_LINE_VALUE,
+## dropping a Windows line ending and one pair of surrounding quotes. Returns 1 for a line that is
+## not an assignment, a comment included.
+function parseConfigLine() {
+    local line="${1%$'\r'}"
+
+    if [[ ! "$line" =~ ^[[:space:]]*([A-Z_][A-Z0-9_]*)=(.*)$ ]]; then
+        return 1
+    fi
+    ROLL_CONFIG_LINE_KEY="${BASH_REMATCH[1]}"
+    ROLL_CONFIG_LINE_VALUE="${BASH_REMATCH[2]}"
+
+    if [[ "$ROLL_CONFIG_LINE_VALUE" =~ ^\"(.*)\"$ ]] || [[ "$ROLL_CONFIG_LINE_VALUE" =~ ^\'(.*)\'$ ]]; then
+        ROLL_CONFIG_LINE_VALUE="${BASH_REMATCH[1]}"
+    fi
+    return 0
+}
+
+## readConfigFileValue <file> <key>
+## Sets ROLL_CONFIG_FILE_VALUE to the key's value in one config file, the last assignment winning as
+## it does in a load, or to empty. Reads the file only: no validation, no defaults, no exports.
+function readConfigFileValue() {
+    local config_file="$1" key="$2" line
+
+    ROLL_CONFIG_FILE_VALUE=""
+    [[ -f "$config_file" ]] || return 0
+
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if parseConfigLine "$line" && [[ "$ROLL_CONFIG_LINE_KEY" == "$key" ]]; then
+            ROLL_CONFIG_FILE_VALUE="$ROLL_CONFIG_LINE_VALUE"
+        fi
+    done < "$config_file"
+    return 0
+}
+
 ## Load configuration from file with validation
 function loadConfigFromFile() {
     local config_file="$1"
@@ -288,25 +324,18 @@ function loadConfigFromFile() {
     
     local line_num=0
     local errors=0
+    local line
     
     while IFS= read -r line || [[ -n "$line" ]]; do
         line_num=$((line_num + 1))
+        line="${line%$'\r'}"
         
         # Skip empty lines and comments
         [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
         
-        # Remove Windows line endings
-        line="${line%$'\r'}"
-        
-        # Parse key=value pairs
-        if [[ "$line" =~ ^[[:space:]]*([A-Z_][A-Z0-9_]*)=(.*)$ ]]; then
-            local key="${BASH_REMATCH[1]}"
-            local value="${BASH_REMATCH[2]}"
-            
-            # Remove quotes if present
-            if [[ "$value" =~ ^\"(.*)\"$ ]] || [[ "$value" =~ ^\'(.*)\'$ ]]; then
-                value="${BASH_REMATCH[1]}"
-            fi
+        if parseConfigLine "$line"; then
+            local key="${ROLL_CONFIG_LINE_KEY}"
+            local value="${ROLL_CONFIG_LINE_VALUE}"
             
             # Validate configuration
             if ! validateConfigValue "$key" "$value"; then

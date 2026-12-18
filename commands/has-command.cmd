@@ -13,6 +13,6 @@ if [[ ${#ROLL_PARAMS[@]} -eq 0 ]]; then
     exit 1
 fi
 
-initializeRegistry
+## bin/roll built the registry in this shell when it resolved has-command itself
 isCommandRegistered "${ROLL_PARAMS[0]}"
 exit $?

@@ -371,25 +371,20 @@ function listCommandsByCategory() {
     done
 }
 
-## Find command and return its execution details
+## findCommand <name>
+## Builds the registry if needed and sets ROLL_CMD_EXEC and ROLL_CMD_HELP to the command's script and
+## help file; returns 1 when no command has that name. Call it in the current shell, not in $(...),
+## so the registry it builds stays available to the command that runs next.
 function findCommand() {
-    local command="$1"
-    
-    # Initialize registry if needed
     initializeRegistry
-    
-    # Check registry first
-    if isCommandRegistered "$command"; then
-        local cmd_path="$(getCommandInfo "$command" "path")"
-        local help_path="$(getCommandInfo "$command" "help")"
-        
-        # Return in format: "found:cmd_path:help_path"
-        echo "found:$cmd_path:$help_path"
-        return 0
+
+    findCommandIndex "$1"
+    if [[ $ROLL_REGISTRY_INDEX -lt 0 ]]; then
+        return 1
     fi
-    
-    # Command not found
-    echo "notfound"
+
+    ROLL_CMD_EXEC="${ROLL_REGISTRY_PATHS[$ROLL_REGISTRY_INDEX]}"
+    ROLL_CMD_HELP="${ROLL_REGISTRY_HELP_PATHS[$ROLL_REGISTRY_INDEX]}"
     return 0
 }
 
