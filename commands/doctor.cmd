@@ -252,6 +252,20 @@ function checkContainerHealth() {
 }
 checkContainerHealth
 
+## runningState <docker ps filter>...
+## Prints the state of the container matching the filters (running, exited, ...), or nothing when
+## there is none or Docker does not answer - the docker check above already reports that.
+function runningState() {
+    local filters=() filter=""
+
+    for filter in "$@"; do
+        filters+=(--filter "${filter}")
+    done
+    docker ps "${filters[@]}" --format '{{.State}}' 2>/dev/null | head -n1
+
+    return 0
+}
+
 ## Required host ports free. Per-project containers never publish ports directly (they route
 ## through the shared traefik container on the roll network - see describe.cmd's PROJECT_URL and
 ## environments/includes/*.base.yml's traefik labels), so what every project actually depends on
@@ -268,7 +282,7 @@ function checkGlobalPort() {
     fi
 
     local state=""
-    state="$(docker ps --filter "name=^${containerName}$" --format '{{.State}}' 2>/dev/null)" || true
+    state="$(runningState "name=^${containerName}$")"
 
     if [[ "${state}" == "running" ]]; then
         recordCheck "port-${port}" 1 "${label} (${port}/${proto}) is bound by the running ${containerName} container."
@@ -297,19 +311,19 @@ checkGlobalPort 80 tcp traefik "Traefik HTTP"
 checkGlobalPort 443 tcp traefik "Traefik HTTPS"
 checkGlobalPort 53 udp dnsmasq "dnsmasq DNS"
 
-if [[ "${ROLL_BROWSERSYNC:-0}" == "1" && "${ROLL_PUBLISH_PORTS:-1}" == "1" ]]; then
+if [[ "${ROLL_BROWSERSYNC}" == "1" && "${ROLL_PUBLISH_PORTS}" == "1" ]]; then
     ## Nested inside the enablement test, not beside it, so an ignored service name only produces
     ## a SKIP line for a check this environment would actually have run.
     if doctorServiceIgnored "browsersync"; then
         recordIgnoredCheck "port-browsersync" "browsersync"
     else
-        browsersyncContainer="${ROLL_ENV_NAME}-browsersync-1"
-        browsersyncState=""
-        browsersyncState="$(docker ps --filter "name=^${browsersyncContainer}$" --format '{{.State}}' 2>/dev/null)" || true
+        ## the browsersync fragments publish the ports on php-fpm, not on a container of their own
+        browsersyncState="$(runningState "label=com.docker.compose.project=${ROLL_ENV_NAME}" \
+            "label=com.docker.compose.service=php-fpm")"
         if [[ "${browsersyncState}" == "running" ]]; then
-            recordCheck "port-browsersync" 1 "BrowserSync ports are bound by the running ${browsersyncContainer} container."
+            recordCheck "port-browsersync" 1 "BrowserSync ports are bound by the running php-fpm container."
         else
-            recordCheck "port-browsersync" 1 "BrowserSync is enabled but ${browsersyncContainer} is not running yet; ports are assigned at 'roll env up'."
+            recordCheck "port-browsersync" 1 "BrowserSync is enabled but php-fpm is not running yet; ports are assigned at 'roll env up'."
         fi
     fi
 fi
@@ -368,13 +382,13 @@ function checkSearchEngine() {
     return 0
 }
 
-if [[ "${ROLL_OPENSEARCH:-0}" == "1" ]]; then
+if [[ "${ROLL_OPENSEARCH}" == "1" ]]; then
     checkSearchEngine "opensearch"
 fi
-if [[ "${ROLL_ELASTICSEARCH:-0}" == "1" ]]; then
+if [[ "${ROLL_ELASTICSEARCH}" == "1" ]]; then
     checkSearchEngine "elasticsearch"
 fi
-if [[ "${ROLL_OPENSEARCH:-0}" != "1" && "${ROLL_ELASTICSEARCH:-0}" != "1" ]]; then
+if [[ "${ROLL_OPENSEARCH}" != "1" && "${ROLL_ELASTICSEARCH}" != "1" ]]; then
     recordCheck "search-engine" 1 "No search engine enabled for this environment."
 fi
 

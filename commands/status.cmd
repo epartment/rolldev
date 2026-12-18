@@ -38,19 +38,42 @@ assertDockerRunning
 ## The roll core network is always named "roll" (docker/docker-compose.yml networks.default.name);
 ## reading it from a fixed constant instead of scraping the compose YAML.
 rollNetworkName="roll"
-rollNetworkId=$(docker network ls -q --filter name="${rollNetworkName}")
+rollNetworkId=$(docker network ls -q --filter "name=^${rollNetworkName}$")
 
 OLDIFS="$IFS"
 IFS=$'\n'
 if command -v mapfile >/dev/null 2>&1; then
-    mapfile -t projectNetworkList < <(docker network ls --format '{{.Name}}' -q --filter "label=dev.roll.environment.name")
+    mapfile -t projectNetworkList < <(docker network ls --format '{{.Name}}' --filter "label=dev.roll.environment.name")
 else
     projectNetworkList=()
     while IFS= read -r net; do
         projectNetworkList+=("$net")
-    done < <(docker network ls --format '{{.Name}}' -q --filter "label=dev.roll.environment.name")
+    done < <(docker network ls --format '{{.Name}}' --filter "label=dev.roll.environment.name")
 fi
 IFS="$OLDIFS"
+
+## readEnvRollKeys <file>
+## Sets projectName, projectType, traefikDomain and traefikSubDomain from the first line of each key
+## in a project's .env.roll, in one pass over the file and without loading the project's config.
+function readEnvRollKeys() {
+    local key="" value=""
+
+    projectName=""
+    projectType=""
+    traefikDomain=""
+    traefikSubDomain=""
+    while IFS='=' read -r key value; do
+        value="${value%$'\r'}"
+        case "${key}" in
+            ROLL_ENV_NAME)     [[ -n "${projectName}" ]] || projectName="${value}" ;;
+            ROLL_ENV_TYPE)     [[ -n "${projectType}" ]] || projectType="${value}" ;;
+            TRAEFIK_DOMAIN)    [[ -n "${traefikDomain}" ]] || traefikDomain="${value}" ;;
+            TRAEFIK_SUBDOMAIN) [[ -n "${traefikSubDomain}" ]] || traefikSubDomain="${value}" ;;
+        esac
+    done < "$1"
+
+    return 0
+}
 
 ## Raw per-project fields, parallel arrays, collected alongside messageList so json rendering
 ## below needs no extra docker calls.
@@ -72,20 +95,16 @@ for projectNetwork in "${projectNetworkList[@]}"; do
     [[ -z "${projectNetwork}" || "${projectNetwork}" == "${rollNetworkName}" ]] && continue # Skip empty project network names (if any)
 
     prefix="${projectNetwork%_default}"
-    prefixLen="${#prefix}"
-    ((prefixLen+=1))
+    prefixLen=$(( ${#prefix} + 1 ))
     projectContainers=$(docker network inspect --format '{{ range $k,$v := .Containers }}{{ $nameLen := len $v.Name }}{{ if gt $nameLen '"${prefixLen}"' }}{{ $prefix := slice $v.Name 0 '"${prefixLen}"' }}{{ if eq $prefix "'"${prefix}-"'" }}{{ println $v.Name }}{{end}}{{end}}{{end}}' "${projectNetwork}")
     container=$(echo "$projectContainers" | head -n1)
 
     [[ -z "${container}" ]] && continue # Project is not running, skip it
 
     projectDir=$(docker container inspect --format '{{ index .Config.Labels "com.docker.compose.project.working_dir"}}' "$container")
-    projectName=$(grep -m1 '^ROLL_ENV_NAME=' "${projectDir}/.env.roll" | cut -d '=' -f2- | tr -d '\r')
-    projectType=$(grep -m1 '^ROLL_ENV_TYPE=' "${projectDir}/.env.roll" | cut -d '=' -f2- | tr -d '\r')
-    traefikDomain=$(grep -m1 '^TRAEFIK_DOMAIN=' "${projectDir}/.env.roll" | cut -d '=' -f2- | tr -d '\r')
-    traefikSubDomain=$(grep -m1 '^TRAEFIK_SUBDOMAIN=' "${projectDir}/.env.roll" | cut -d '=' -f2- | tr -d '\r')
+    readEnvRollKeys "${projectDir}/.env.roll"
     containerCount=$(echo "$projectContainers" | wc -l | tr -d ' ')
-    projectUrl="https://${traefikSubDomain}.${traefikDomain}"
+    projectUrl="https://${traefikSubDomain:-app}.${traefikDomain}"
 
     jsonProjectNames+=("${projectName}")
     jsonProjectTypes+=("${projectType}")
@@ -140,20 +159,39 @@ if [[ -n "${rollNetworkId}" ]]; then
     [[ "${portainerEnabled}" == 1 ]] && services+=(portainer)
     [[ "${startpageEnabled}" == 1 ]] && services+=(startpage)
 
+    ## one `docker ps` for every service, then matched by name below
+    serviceFilters=()
+    for svc in "${services[@]}"; do
+        serviceFilters+=(--filter "name=^${svc}$")
+    done
+    serviceListing="$(docker ps "${serviceFilters[@]}" --format '{{.Names}}{{"\t"}}{{.State}}{{"\t"}}{{.Status}}{{"\t"}}{{.Ports}}')"
+
     [[ "${STATUS_FORMAT}" != "json" ]] && printf '  %-12s %-10s %-20s %s\n' "NAME" "STATE" "STATUS" "PORTS"
     for svc in "${services[@]}"; do
-        name=$(docker ps --filter "name=^${svc}$" --format '{{.Names}}')
-        state=$(docker ps --filter "name=^${svc}$" --format '{{.State}}')
-        status=$(docker ps --filter "name=^${svc}$" --format '{{.Status}}')
-        ports=$(docker ps --filter "name=^${svc}$" --format '{{.Ports}}')
+        svcName=""
+        svcState=""
+        svcStatus=""
+        svcPorts=""
+        while IFS=$'\t' read -r listedName listedState listedStatus listedPorts; do
+            if [[ "${listedName}" == "${svc}" ]]; then
+                svcName="${listedName}"
+                svcState="${listedState}"
+                svcStatus="${listedStatus}"
+                svcPorts="${listedPorts}"
+            fi
+        done <<< "${serviceListing}"
 
         jsonServiceNames+=("${svc}")
-        if [[ -z "${name}" ]]; then
+        if [[ -z "${svcName}" ]]; then
             jsonServiceStates+=("stopped")
             [[ "${STATUS_FORMAT}" != "json" ]] && printf '  %-12s %-10s %-20s -\n' "${svc}" "stopped" "Exited"
         else
-            [[ "${state}" == "running" ]] && jsonServiceStates+=("running") || jsonServiceStates+=("stopped")
-            [[ "${STATUS_FORMAT}" != "json" ]] && printf '  %-12s %-10s %-20s %s\n' "${name}" "${state}" "${status}" "${ports}"
+            if [[ "${svcState}" == "running" ]]; then
+                jsonServiceStates+=("running")
+            else
+                jsonServiceStates+=("stopped")
+            fi
+            [[ "${STATUS_FORMAT}" != "json" ]] && printf '  %-12s %-10s %-20s %s\n' "${svcName}" "${svcState}" "${svcStatus}" "${svcPorts}"
         fi
     done
 fi

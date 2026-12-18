@@ -5,6 +5,4 @@
 trap '' ERR
 
 "${ROLL_DIR}/bin/roll" env down
-
-echo ""
-echo "containers stopped"
+success "Containers stopped."

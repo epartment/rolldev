@@ -4,13 +4,6 @@
 ## allow return codes from sub-process to bubble up normally
 trap '' ERR
 
-
-echo "Starting containers..."
-
+info "Starting containers..."
 "${ROLL_DIR}/bin/roll" env up
-sleep 1
-
-echo ""
-echo "containers started"
-
-
+success "Containers started."
