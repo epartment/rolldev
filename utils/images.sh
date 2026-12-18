@@ -15,8 +15,8 @@
 ## ${ROLL_HOME_DIR}/tmp/image-tags so a picker that lists several services costs one round trip per
 ## image per hour rather than one per invocation.
 
-## How long a cached tag list stays fresh, in minutes. ROLL_TAG_CACHE_TTL=0 forces a refetch.
-ROLL_TAG_CACHE_TTL="${ROLL_TAG_CACHE_TTL:-60}"
+## How long a cached tag list stays fresh is ROLL_TAG_CACHE_TTL, in minutes (registered in the
+## config schema; 0 forces a refetch).
 
 ## Service catalog, one colon-delimited record per pinnable service:
 ##
@@ -149,16 +149,20 @@ function imageForService() {
     return 0
 }
 
-## Split ${ROLL_IMAGE_REPOSITORY} into its registry host and namespace path. A repository without a
-## host component (a bare "epartment/roll") is a Docker Hub reference, which the v2 API serves from
-## registry-1.docker.io under the library/ namespace for single-segment names.
-function imageRegistryHost() {
-    local repository="${ROLL_IMAGE_REPOSITORY:-ghcr.io/epartment/roll}"
-    local first="${repository%%/*}"
+## A repository whose first path segment is a host has a dot, a colon, or is exactly "localhost";
+## anything else (a bare "epartment/roll") is a Docker Hub namespace.
+function imageRepositoryHasHost() {
+    local first="${ROLL_IMAGE_REPOSITORY%%/*}"
 
-    ## A host has a dot, a colon, or is exactly "localhost"; anything else is a Docker Hub namespace
-    if [[ "${first}" == *.* || "${first}" == *:* || "${first}" == "localhost" ]]; then
-        echo "${first}"
+    [[ "${first}" == *.* || "${first}" == *:* || "${first}" == "localhost" ]]
+}
+
+## Split ${ROLL_IMAGE_REPOSITORY} into its registry host and namespace path. A repository without a
+## host component is a Docker Hub reference, which the v2 API serves from registry-1.docker.io
+## under the library/ namespace for single-segment names.
+function imageRegistryHost() {
+    if imageRepositoryHasHost; then
+        echo "${ROLL_IMAGE_REPOSITORY%%/*}"
     else
         echo "registry-1.docker.io"
     fi
@@ -167,13 +171,10 @@ function imageRegistryHost() {
 }
 
 function imageRegistryPath() {
-    local repository="${ROLL_IMAGE_REPOSITORY:-ghcr.io/epartment/roll}"
-    local first="${repository%%/*}"
-
-    if [[ "${first}" == *.* || "${first}" == *:* || "${first}" == "localhost" ]]; then
-        echo "${repository#*/}"
+    if imageRepositoryHasHost; then
+        echo "${ROLL_IMAGE_REPOSITORY#*/}"
     else
-        echo "${repository}"
+        echo "${ROLL_IMAGE_REPOSITORY}"
     fi
 
     return 0
@@ -200,6 +201,47 @@ function parseRegistryTags() {
     return 0
 }
 
+## registryTagCacheFile <image> - where the tag list of ${ROLL_IMAGE_REPOSITORY}/<image> is cached
+function registryTagCacheFile() {
+    local image="$1"
+
+    echo "${ROLL_HOME_DIR}/tmp/image-tags/$(printf '%s' "$(imageRegistryHost)/$(imageRegistryPath)/${image}" | tr -c '[:alnum:]._-' '_')"
+
+    return 0
+}
+
+## registryCacheIsFresh <file> - the file exists, is non-empty and younger than ROLL_TAG_CACHE_TTL
+## `find -mmin` is the one file-age test that behaves identically on BSD and GNU find
+function registryCacheIsFresh() {
+    local cache_file="$1"
+    local ttl="${ROLL_TAG_CACHE_TTL:-60}"
+
+    [[ -s "${cache_file}" ]] && [[ "${ttl}" != "0" ]] \
+        && [[ -z "$(find "${cache_file}" -mmin +"${ttl}" 2>/dev/null)" ]]
+}
+
+## registryPullToken <www-authenticate header> <default scope>
+## Prints the anonymous pull token the challenge's realm hands out, or nothing when it hands out none.
+function registryPullToken() {
+    local challenge="$1" default_scope="$2"
+    local realm="" service="" scope=""
+
+    realm="$(printf '%s' "${challenge}" | sed -n 's/.*realm="\([^"]*\)".*/\1/p')"
+    service="$(printf '%s' "${challenge}" | sed -n 's/.*service="\([^"]*\)".*/\1/p')"
+    scope="$(printf '%s' "${challenge}" | sed -n 's/.*scope="\([^"]*\)".*/\1/p')"
+    [[ -z "${scope}" ]] && scope="${default_scope}"
+
+    [[ -n "${realm}" ]] || return 0
+
+    curl -sS -m 15 --get \
+        --data-urlencode "service=${service}" \
+        --data-urlencode "scope=${scope}" \
+        "${realm}" \
+        | sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' || true
+
+    return 0
+}
+
 ## fetchRegistryTags <image>
 ##
 ## Every tag of ${ROLL_IMAGE_REPOSITORY}/<image>, one per line, newest-first ordering NOT applied.
@@ -213,19 +255,14 @@ function parseRegistryTags() {
 ## any v2 registry a ROLL_IMAGE_REPOSITORY override might point at.
 function fetchRegistryTags() {
     local image="$1"
-    local host="" path="" url="" cache_dir="" cache_file="" headers="" body=""
-    local challenge="" realm="" service="" scope="" token="" status=0
+    local host="" path="" url="" cache_file="" headers="" body="" challenge="" token="" tags=""
+    local status=0
 
     host="$(imageRegistryHost)"
     path="$(imageRegistryPath)"
+    cache_file="$(registryTagCacheFile "${image}")"
 
-    cache_dir="${ROLL_HOME_DIR:-${HOME}/.roll}/tmp/image-tags"
-    cache_file="${cache_dir}/$(printf '%s' "${host}/${path}/${image}" | tr -c '[:alnum:]._-' '_')"
-
-    ## `find -mmin` is the one file-age test that behaves identically on BSD and GNU find
-    if [[ -s "${cache_file}" ]] && [[ "${ROLL_TAG_CACHE_TTL}" != "0" ]] \
-        && [[ -z "$(find "${cache_file}" -mmin +"${ROLL_TAG_CACHE_TTL}" 2>/dev/null)" ]]
-    then
+    if registryCacheIsFresh "${cache_file}"; then
         cat "${cache_file}"
         return 0
     fi
@@ -238,7 +275,7 @@ function fetchRegistryTags() {
     url="https://${host}/v2/${path}/${image}/tags/list?n=1000"
     headers="$(mktemp "${TMPDIR:-/tmp}/roll-tags.XXXXXX")"
 
-    body="$(curl -sS -m 15 -D "${headers}" "${url}" 2>/dev/null)" || status=$?
+    body="$(curl -sS -m 15 -D "${headers}" "${url}")" || status=$?
 
     if [[ ${status} -ne 0 ]]; then
         rm -f "${headers}"
@@ -251,32 +288,20 @@ function fetchRegistryTags() {
     rm -f "${headers}"
 
     if [[ -n "${challenge}" ]]; then
-        realm="$(printf '%s' "${challenge}" | sed -n 's/.*realm="\([^"]*\)".*/\1/p')"
-        service="$(printf '%s' "${challenge}" | sed -n 's/.*service="\([^"]*\)".*/\1/p')"
-        scope="$(printf '%s' "${challenge}" | sed -n 's/.*scope="\([^"]*\)".*/\1/p')"
-        [[ -z "${scope}" ]] && scope="repository:${path}/${image}:pull"
-
-        if [[ -n "${realm}" ]]; then
-            token="$(curl -sS -m 15 --get \
-                --data-urlencode "service=${service}" \
-                --data-urlencode "scope=${scope}" \
-                "${realm}" 2>/dev/null \
-                | sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')" || true
-        fi
+        token="$(registryPullToken "${challenge}" "repository:${path}/${image}:pull")"
 
         if [[ -z "${token}" ]]; then
             error "Could not obtain a pull token for ${path}/${image} from ${host}."
             return 1
         fi
 
-        body="$(curl -sS -m 15 -H "Authorization: Bearer ${token}" "${url}" 2>/dev/null)" || status=$?
+        body="$(curl -sS -m 15 -H "Authorization: Bearer ${token}" "${url}")" || status=$?
         if [[ ${status} -ne 0 ]]; then
             error "Could not reach ${host} to list versions of ${path}/${image}."
             return 1
         fi
     fi
 
-    local tags=""
     tags="$(parseRegistryTags "${body}")"
 
     if [[ -z "${tags}" ]]; then
@@ -284,7 +309,7 @@ function fetchRegistryTags() {
         return 1
     fi
 
-    mkdir -p "${cache_dir}" 2>/dev/null || true
+    mkdir -p "${cache_file%/*}" 2>/dev/null || true
     printf '%s\n' "${tags}" > "${cache_file}" 2>/dev/null || true
 
     printf '%s\n' "${tags}"
@@ -345,7 +370,7 @@ function availableNodeVersions() {
 function showServiceVersions() {
     local slug="" version_key="" current="" toggle="" status="" distribution=""
 
-    distribution="$(getConfig DB_DISTRIBUTION mariadb)"
+    distribution="$(getConfig DB_DISTRIBUTION)"
 
     printf "  %-14s %-26s %-12s %s\n" "SERVICE" "KEY" "VERSION" "STATUS"
 
@@ -355,7 +380,7 @@ function showServiceVersions() {
         toggle="$(imageCatalogField "${slug}" toggle)"
         status="enabled"
 
-        if [[ -n "${toggle}" ]] && [[ "$(getConfig "${toggle}" 0)" != "1" ]]; then
+        if [[ -n "${toggle}" ]] && [[ "$(getConfig "${toggle}")" != "1" ]]; then
             status="disabled (${toggle}=0)"
         elif [[ -z "${toggle}" && "${ROLL_ENV_TYPE:-}" == "local" ]]; then
             status="unused (local env type)"
@@ -413,12 +438,11 @@ function showServiceVersions() {
 ## user override in ~/.roll/environments declaring `image: ${IMAGE}` or `${REGISTRY}/name` would
 ## otherwise become `*` or `*/name` and claim images that have nothing to do with roll.
 function rollImageRepositoryPatterns() {
-    local repository="${ROLL_IMAGE_REPOSITORY:-ghcr.io/epartment/roll}"
     local root=""
 
-    echo "${repository}/*"
+    echo "${ROLL_IMAGE_REPOSITORY}/*"
 
-    for root in "${ROLL_DIR}/docker" "${ROLL_DIR}/environments" "${ROLL_HOME_DIR:-${HOME}/.roll}/environments"; do
+    for root in "${ROLL_DIR}/docker" "${ROLL_DIR}/environments" "${ROLL_HOME_DIR}/environments"; do
         [[ -d "${root}" ]] || continue
 
         find "${root}" -type f -name '*.yml' -exec grep -h '^[[:space:]]*image:' {} + 2>/dev/null \
@@ -446,7 +470,7 @@ function isRollImageRepository() {
 }
 
 function rollImageLedgerFile() {
-    echo "${ROLL_HOME_DIR:-${HOME}/.roll}/tmp/roll-image-ids"
+    echo "${ROLL_HOME_DIR}/tmp/roll-image-ids"
     return 0
 }
 

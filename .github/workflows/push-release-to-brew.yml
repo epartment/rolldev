@@ -6,7 +6,7 @@ jobs:
   update-homebrew:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           token: ${{ secrets.TOKEN }}
           repository: epartment/homebrew-roll
@@ -14,8 +14,9 @@ jobs:
         env:
           VERSION: ${{ github.event.release.tag_name }}
         run: |-
+          sudo apt-get update
           sudo apt-get install -y curl libdigest-sha-perl gettext-base
-          curl "https://codeload.github.com/epartment/rolldev/tar.gz/refs/tags/${VERSION}" -o release.tar.gz
+          curl -fsS "https://codeload.github.com/epartment/rolldev/tar.gz/refs/tags/${VERSION}" -o release.tar.gz
           export HASH=$(shasum -a256 release.tar.gz | head -n1 | awk '{print $1;}')
           envsubst '$HASH,$VERSION' < Formula/roll.rb.template > Formula/roll.rb
           git config user.name github-actions

@@ -20,7 +20,7 @@ rather than re-deriving the same facts from the source:
 | What are the rules for editing this codebase | [Conventions](README.md#conventions) |
 | Which components are too big, duplicated, or wrongly coupled | [Module boundaries & coupling](README.md#module-boundaries--coupling) |
 | Is this behaviour a bug, and is it already known | [Known issues & improvement points](README.md#known-issues--improvement-points), and [Code review findings](README.md#code-review-findings) for the 2026-12-18 review |
-| Why is `roll` slow, and what order should the fixes go in | M13 and M14 in [Known issues & improvement points](README.md#known-issues--improvement-points) |
+| What the start-up and Mutagen speed work (M13, M14) changed | the Unreleased section of [CHANGELOG.md](CHANGELOG.md) |
 | Was this already investigated and found correct | [Audited and clean](README.md#audited-and-clean) |
 | A symptom I am debugging | [Troubleshooting](README.md#troubleshooting) |
 
@@ -31,22 +31,15 @@ itself, so it is not duplicated in the README.
 
 - **Check the known defects before diagnosing anything.**
   [Known issues & improvement points](README.md#known-issues--improvement-points) documents what is
-  still open, with a verified root cause — currently two findings, both about speed: **M13**, the
-  start-up cost every `roll` call pays and pays again for each nested `roll`, and **M14**, macOS
-  `roll env up` rebuilding a working Mutagen sync because its connected check no longer matches
-  Mutagen's output. Do not re-derive them, and do not report them as new discoveries. Its "Where to
-  start" paragraph gives the order to fix them in: M13 has a correctness prerequisite (a second
-  config load in one process corrupts pinned versions) that must be fixed before its step 2. The
-  defects that section used to list (`roll db dump`, `roll registry categories` on macOS, magento2
-  coming up without Varnish or a search engine, images never refreshing on Linux) were fixed for
-  0.8.0 — see [CHANGELOG.md](CHANGELOG.md) rather than expecting them to still reproduce.
+  still open (M15 onwards), each with a location and whether it was verified. Do not re-derive them,
+  and do not report them as new discoveries. Findings that section used to list, including the
+  start-up cost (M13) and macOS `roll env up` rebuilding the Mutagen sync (M14), are fixed — see
+  [CHANGELOG.md](CHANGELOG.md) rather than expecting them to still reproduce.
 - **Check the review documents before fixing or improving anything.**
-  [CODE_REVIEW.md](CODE_REVIEW.md) holds sixteen behaviour findings, each with instructions for the
-  fix; [Code review findings](README.md#code-review-findings) indexes them and says which ones belong
-  in the same change as an M13 step. Only #3 was re-verified, so reproduce a finding before changing
-  code for it. [CODE_STANDARDS_REVIEW.md](CODE_STANDARDS_REVIEW.md) marks style, duplication and
-  dead code per file, with no fixes; read the section for a file before editing it, and fix what it
-  lists for the lines you touch.
+  [CODE_REVIEW.md](CODE_REVIEW.md) records the outcome of the 2026-12-18 behaviour review: every
+  finding is fixed except #5, which did not reproduce. [CODE_STANDARDS_REVIEW.md](CODE_STANDARDS_REVIEW.md)
+  marks the remaining style, duplication and dead code per file, with no fixes; read the section for
+  a file before editing it, and fix what it lists for the lines you touch.
 - **Check [Audited and clean](README.md#audited-and-clean) before investigating something that looks
   wrong.** It records what was checked and found correct, including two things that read as bugs and
   are not.
@@ -65,8 +58,9 @@ These are the constraints most easily broken by a plausible-looking edit. Each i
 4. **`x=$((x + 1))`, never `((x++))`.** `bin/roll` runs under `set -e` and sources command bodies into
    that shell, so a statement returning non-zero kills the CLI silently.
 5. **Register new config in the schema** (`initConfigSchema` in `utils/config.sh`). Do not rely on a
-   `${VAR:-default}` fallback inside a YAML fragment — the exported schema value wins, which is why
-   eight such fallbacks in `environments/` are currently dead code.
+   `${VAR:-default}` fallback inside a YAML fragment — the exported schema value wins, so such a
+   fallback on a key with a schema default is dead code. The fallbacks left in `environments/` are
+   all on keys registered as `optional`, which have no schema default, so they still apply.
 6. **Use the messaging helpers** from `utils/core.sh`, not raw `echo`.
 
 ## Container images are built in a separate repository
@@ -119,7 +113,15 @@ There is no unit-test suite. What is available:
 
   It covers the Docker-free command set, `env-init` + `config validate` in a temporary directory, a
   parse check that catches the bash 3.2 heredoc trap and any command re-invoking its own help, and a
-  prompt-contract harness. Anything touching `roll env` or service containers is still on the author.
+  prompt-contract harness, and the configuration loader's invariants (pins survive a second load, a
+  reset reload, type defaults, symlinked `.env.roll`). Anything touching `roll env` or service
+  containers is still on the author.
+- **The backup round trip**, which needs Docker and creates a throwaway environment; CI runs it on
+  demand and for pull requests touching the backup commands:
+
+  ```bash
+  .github/scripts/backup-roundtrip.sh native
+  ```
 - **Running the CLI from source:** `./bin/roll <command>`. On macOS invoke it as
   `/bin/bash ./bin/roll <command>` when checking Bash 3.2 compatibility, so the system bash is
   exercised rather than a newer one from `PATH`.
@@ -138,7 +140,7 @@ README's findings list are syntactically valid shell.
 
 RollDev is distributed via Homebrew (`epartment/roll/roll`) and installs itself into `~/.roll` on
 first run, so a released change reaches every installed machine on the next `brew upgrade`, and
-`assertRollDevInstall` (`utils/install.sh:43`) re-runs `roll install` whenever `bin/roll` is newer than
+`assertRollDevInstall` (`utils/install.sh:548`) re-runs `roll install` whenever `bin/roll` is newer than
 `~/.roll/.installed`. When changing anything in `commands/install.cmd`, `utils/install.sh`, or the
 `~/.roll` layout, verify the **upgrade** path and the **fresh-install** path separately — "it
 self-installs, so it is fine" is not an analysis. Several install steps require `sudo` and touch

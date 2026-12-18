@@ -3,6 +3,7 @@
 
 ROLL_ENV_PATH="$(locateEnvPath)" || exit $?
 loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
+source "${ROLL_DIR}/utils/container.sh"
 assertDockerRunning
 
 if (( ${#ROLL_PARAMS[@]} == 0 )) || [[ "${ROLL_PARAMS[0]}" == "help" ]]; then
@@ -18,15 +19,8 @@ fi
 ## allow return codes from sub-process to bubble up normally
 trap '' ERR
 
-## define source repository
-if [[ -f "${ROLL_HOME_DIR}/.env" ]]; then
-  loadConfigFromFile "${ROLL_HOME_DIR}/.env"
-fi
-export ROLL_IMAGE_REPOSITORY="${ROLL_IMAGE_REPOSITORY:-"ghcr.io/epartment/roll"}"
-
 ## Environment-type defaults, derived variables and OS-specific paths all come from
-## loadEnvConfig above (utils/config.sh). They used to be recomputed here as well, which is why
-## the config loader's own derivations could stay broken unnoticed for so long.
+## loadEnvConfig above (utils/config.sh); do not recompute them here.
 
 ## configure docker-compose files
 DOCKER_COMPOSE_ARGS=()
@@ -38,8 +32,11 @@ if [[ ${ROLL_ENV_TYPE} != local ]]; then
 fi
 
 if [[ ${ROLL_BROWSERSYNC} -eq 1 ]]; then
-  export BROWSERSYNC_PORT_WEB=$(roll browsersync freeport web)
-  export BROWSERSYNC_PORT_UI=$(roll browsersync freeport ui)
+  BROWSERSYNC_PORT_WEB="$(findFreeHostPort "${BROWSERSYNC_WEB_PORTS[@]}")" \
+    || fatal "No free host port for browsersync between ${BROWSERSYNC_WEB_PORTS[0]} and ${BROWSERSYNC_WEB_PORTS[1]}."
+  BROWSERSYNC_PORT_UI="$(findFreeHostPort "${BROWSERSYNC_UI_PORTS[@]}")" \
+    || fatal "No free host port for the browsersync UI between ${BROWSERSYNC_UI_PORTS[0]} and ${BROWSERSYNC_UI_PORTS[1]}."
+  export BROWSERSYNC_PORT_WEB BROWSERSYNC_PORT_UI
   if [[ ${ROLL_PUBLISH_PORTS} -eq 1 ]]; then
     appendEnvPartialIfExists "browsersync"
   else
@@ -147,7 +144,7 @@ if [[ "${ROLL_PARAMS[0]}" == "sh" ]]; then
     if (( $# > 0 )); then
         fatal "roll env sh takes a single quoted command: roll env sh ${ROLL_PARAMS[1]} '${ROLL_PARAMS[2]} $*'"
     fi
-    # Transform: sh <service> '<command>' -> exec -T <service> sh -c '<command>'
+    ## Transform: sh <service> '<command>' -> exec -T <service> sh -c '<command>'
     ROLL_PARAMS=("exec" "-T" "${ROLL_PARAMS[1]}" "sh" "-c" "${ROLL_PARAMS[2]}")
 fi
 
@@ -164,9 +161,6 @@ fi
 
 ## connect peered service containers to environment network
 if [[ "${ROLL_PARAMS[0]}" == "up" ]]; then
-
-#		# update images if needed
-#		roll env pull
     ## create environment network for attachments if it does not already exist
     if [[ -z "$(docker network ls -f "name=^$(renderEnvNetworkName)$" -q)" ]]; then
 
@@ -185,27 +179,34 @@ if [[ "${ROLL_PARAMS[0]}" == "up" ]]; then
     fi
 fi
 
-## lookup address of traefik container on environment network
-export TRAEFIK_ADDRESS="$(docker container inspect traefik \
-    --format '
-        {{- $network := index .NetworkSettings.Networks "'"$(renderEnvNetworkName)"'" -}}
-        {{- if $network }}{{ $network.IPAddress }}{{ end -}}
-    ' 2>/dev/null || true
-)"
+## Look up the address of the traefik container on the environment network. Only containers being
+## created read it (the extra_hosts entries in php-fpm.base.yml and the magepack/vuejs fragments),
+## so the other subcommands skip the lookup.
+if [[ "${ROLL_PARAMS[0]}" == "up" || "${ROLL_PARAMS[0]}" == "run" || "${ROLL_PARAMS[0]}" == "create" ]]; then
+    TRAEFIK_ADDRESS="$(docker container inspect traefik \
+        --format '
+            {{- $network := index .NetworkSettings.Networks "'"$(renderEnvNetworkName)"'" -}}
+            {{- if $network }}{{ $network.IPAddress }}{{ end -}}
+        ' 2>/dev/null || true
+    )"
+    export TRAEFIK_ADDRESS
+fi
 
+ENV_STARTING=0
+if [[ "${ROLL_PARAMS[0]}" == "up" || "${ROLL_PARAMS[0]}" == "start" ]]; then
+    ENV_STARTING=1
+fi
+
+## macOS syncs the web root with Mutagen for the environment types that ship a configuration
+ENV_MUTAGEN_SYNC=0
 if [[ $OSTYPE =~ ^darwin ]]; then
-    export MUTAGEN_SYNC_FILE="${ROLL_DIR}/environments/${ROLL_ENV_TYPE}/${ROLL_ENV_TYPE}.mutagen.yml"
-
-    if [[ -f "${ROLL_ENV_PATH}/.roll/mutagen.yml" ]]; then
-        export MUTAGEN_SYNC_FILE="${ROLL_ENV_PATH}/.roll/mutagen.yml"
-    fi
+    resolveMutagenSyncFile
+    [[ -f "${MUTAGEN_SYNC_FILE}" ]] && ENV_MUTAGEN_SYNC=1
 fi
 
 ## pause mutagen sync if needed
-if [[ "${ROLL_PARAMS[0]}" == "stop" ]] \
-    && [[ $OSTYPE =~ ^darwin ]] && [[ -f "${MUTAGEN_SYNC_FILE}" ]]
-then
-    roll sync pause
+if [[ "${ROLL_PARAMS[0]}" == "stop" && ${ENV_MUTAGEN_SYNC} -eq 1 ]]; then
+    "${ROLL_DIR}/bin/roll" sync pause
 fi
 
 ## pass orchestration through to docker-compose
@@ -218,41 +219,46 @@ if [[ "${ROLL_PARAMS[0]}" == "pull" || "${ROLL_PARAMS[0]}" == "up" ]]; then
     autoCleanupRollImages
 fi
 
-if [[ ("${ROLL_PARAMS[0]}" == "up" || "${ROLL_PARAMS[0]}" == "start") && -n "${ROLL_EXTRA_PHP_EXT}" ]]; then
-  info "Adding additional PHP extension, This may take a while... (output hidden)"
-  roll add-php-ext "${ROLL_EXTRA_PHP_EXT}" > /dev/null 2>&1
+if [[ ${ENV_STARTING} -eq 1 && -n "${ROLL_EXTRA_PHP_EXT}" ]]; then
+    info "Adding additional PHP extension, This may take a while... (output hidden)"
+    if ! "${ROLL_DIR}/bin/roll" add-php-ext "${ROLL_EXTRA_PHP_EXT}" > /dev/null 2>&1; then
+        fatal "Adding the PHP extension(s) ${ROLL_EXTRA_PHP_EXT} failed; run \"roll add-php-ext ${ROLL_EXTRA_PHP_EXT}\" to see why."
+    fi
 fi
 
-## resume mutagen sync if available and php-fpm container id hasn't changed
-if ([[ "${ROLL_PARAMS[0]}" == "up" ]] || [[ "${ROLL_PARAMS[0]}" == "start" ]]) \
-    && [[ $OSTYPE =~ ^darwin ]] && [[ -f "${MUTAGEN_SYNC_FILE}" ]] \
-    && [[ $(roll sync list | grep -i 'Status: \[Paused\]' | wc -l | awk '{print $1}') == "1" ]] \
-    && [[ $(roll env ps -q php-fpm) ]] \
-    && [[ $(docker container inspect $(roll env ps -q php-fpm) --format '{{ .State.Status }}') = "running" ]] \
-    && [[ $(roll env ps -q php-fpm) = $(roll sync list | grep -i 'URL: docker' | awk -F'/' '{print $3}') ]]
-then
-    roll sync resume
-fi
-
-## start mutagen sync if needed
-if ([[ "${ROLL_PARAMS[0]}" == "up" ]] || [[ "${ROLL_PARAMS[0]}" == "start" ]]) \
-    && [[ $OSTYPE =~ ^darwin ]] && [[ -f "${MUTAGEN_SYNC_FILE}" ]] \
-    && [[ $(roll sync list | grep -i 'Connection state: Connected' | wc -l | awk '{print $1}') != "2" ]] \
-    && [[ $(roll env ps -q php-fpm) ]] \
-    && [[ $(docker container inspect $(roll env ps -q php-fpm) --format '{{ .State.Status }}') = "running" ]]
-then
-    roll sync start
+## The Mutagen session follows the php-fpm container: a paused session that still points at it is
+## resumed, and one that is missing, disconnected or points at an older container is rebuilt.
+## A rebuild waits for a full scan of the project, so it only happens when it has to.
+if [[ ${ENV_STARTING} -eq 1 && ${ENV_MUTAGEN_SYNC} -eq 1 ]]; then
+    findServiceContainer php-fpm
+    if [[ -n "${SERVICE_CONTAINER_ID}" ]]; then
+        readMutagenSyncState
+        if [[ ${MUTAGEN_SYNC_COUNT} -eq 1 && "${MUTAGEN_SYNC_CONTAINER}" == "${SERVICE_CONTAINER_ID}" \
+            && "${MUTAGEN_SYNC_PAUSED}" == "true" ]]
+        then
+            mutagen sync resume --label-selector "roll-sync=${ROLL_ENV_NAME}"
+            readMutagenSyncState
+        fi
+        if [[ ${MUTAGEN_SYNC_COUNT} -ne 1 || "${MUTAGEN_SYNC_CONTAINER}" != "${SERVICE_CONTAINER_ID}" \
+            || "${MUTAGEN_SYNC_CONNECTED}" != "true" ]]
+        then
+            "${ROLL_DIR}/bin/roll" sync start
+        fi
+    fi
 fi
 
 ## stop mutagen sync if needed
-if [[ "${ROLL_PARAMS[0]}" == "down" ]] \
-    && [[ $OSTYPE =~ ^darwin ]] && [[ -f "${MUTAGEN_SYNC_FILE}" ]]
-then
-    roll sync stop
+if [[ "${ROLL_PARAMS[0]}" == "down" && ${ENV_MUTAGEN_SYNC} -eq 1 ]]; then
+    "${ROLL_DIR}/bin/roll" sync stop
 fi
 
-## set ssh-agent permissions for container user
-if ([[ "${ROLL_PARAMS[0]}" == "up" ]] || [[ "${ROLL_PARAMS[0]}" == "start" ]]) && [[ -n "${SSH_AUTH_SOCK:-}" ]]; then
-    roll root chown www-data /run/host-services/ssh-auth.sock
-    roll root chmod 600 /run/host-services/ssh-auth.sock
+## Let the container user reach the forwarded SSH agent. Only types with a php-fpm container have
+## the socket mounted (the local type has none), and both changes go in one exec.
+if [[ ${ENV_STARTING} -eq 1 && -n "${SSH_AUTH_SOCK:-}" && ${ROLL_ENV_TYPE} != local ]]; then
+    findServiceContainer "${ROLL_ENV_SHELL_CONTAINER}"
+    if [[ -n "${SERVICE_CONTAINER_ID}" ]]; then
+        containerExec -u root -T "${SERVICE_CONTAINER_ID}" sh -c \
+            'chown "$1" /run/host-services/ssh-auth.sock && chmod 600 /run/host-services/ssh-auth.sock' \
+            sh "${ROLL_CONTAINER_USER}"
+    fi
 fi

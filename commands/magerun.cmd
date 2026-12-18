@@ -3,13 +3,13 @@
 
 ROLL_ENV_PATH="$(locateEnvPath)" || exit $?
 loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
-assertDockerRunning
+source "${ROLL_DIR}/utils/container.sh"
 
 if [[ "${ROLL_ENV_TYPE}" != "magento2" && "${ROLL_ENV_TYPE}" != "magento1" ]]; then
-		warning "This command is only working for Magento 2 or Magento 1 projects" && exit 1
+    fatal "This command is only working for Magento 2 or Magento 1 projects"
 fi
 
 ## allow return codes from sub-process to bubble up normally
 trap '' ERR
 
-"${ROLL_DIR}/bin/roll" cli mr "${ROLL_PARAMS[@]}" "$@"
+serviceExec -u "${ROLL_CONTAINER_USER}" "${ROLL_ENV_SHELL_CONTAINER}" mr "${ROLL_PARAMS[@]}" "$@"

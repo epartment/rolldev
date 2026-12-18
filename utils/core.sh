@@ -4,16 +4,21 @@
 ## global service containers to be connected with the project docker network
 DOCKER_PEERED_SERVICES=("traefik" "tunnel" "mailhog")
 
+## The SSH tunnel container of the shared services (docker/docker-compose.yml), through which host
+## tools such as TablePlus and a VNC client reach an environment's containers
+ROLL_TUNNEL_HOST="tunnel.roll.test"
+ROLL_TUNNEL_PORT=2222
+
 ## messaging functions
-function success {
+function success() {
   >&2 printf "\033[32mSUCCESS\033[0m: %s\n" "$*"
 }
 
-function info {
+function info() {
   >&2 printf "\033[33mINFO\033[0m: %s\n" "$*"
 }
 
-function warning {
+function warning() {
   >&2 printf "\033[33mWARNING\033[0m: %s\n" "$*"
 }
 
@@ -31,7 +36,7 @@ function warning {
 ## `boolean:optional` precisely so setConfigDefault() never exports a default over the value a
 ## caller passed in. It is deliberately not settable per project - a committed .env.roll must not
 ## be able to hide this advice from everyone else working on that project.
-function advisory {
+function advisory() {
   if [[ "${ROLL_ADVISORIES:-1}" == "0" ]]; then
     return 0
   fi
@@ -43,7 +48,7 @@ function advisory {
 ## An unprefixed line belonging to an advisory - a blank separator, or one of the values an
 ## advisory lists. Suppressed by the same switch, so a multi-line advisory disappears whole rather
 ## than leaving its body behind without the WARNING lines that explained it.
-function advisoryLine {
+function advisoryLine() {
   if [[ "${ROLL_ADVISORIES:-1}" == "0" ]]; then
     return 0
   fi
@@ -52,11 +57,11 @@ function advisoryLine {
   return 0
 }
 
-function error {
+function error() {
   >&2 printf "\033[31mERROR\033[0m: %s\n" "$*"
 }
 
-function fatal {
+function fatal() {
   error "$@"
   exit 1
 }
@@ -67,9 +72,9 @@ function box() {
   ## b and w must be initialised, not merely declared: bash 4.4 and later apply `set -u` inside
   ## arithmetic contexts, so the `((w < ${#l}))` below aborts on an unset w. bash 3.2 treats it as
   ## 0, which is why this only ever failed on Linux.
-  local s=("$@") b="" w=0 use_tput=0
+  local s=("$@") b="" w=0 use_tput=0 l=""
 
-  # only enable colors if we have a tty and TERM is set (and not "dumb")
+  ## only enable colors if we have a tty and TERM is set (and not "dumb")
   if [[ -t 1 && -n "${TERM:-}" && "${TERM:-}" != "dumb" ]] && command -v tput >/dev/null 2>&1; then
     use_tput=1
   fi
@@ -97,20 +102,36 @@ function box() {
   return 0
 }
 
+## tput setaf colours the box helpers render their text in
+ROLL_BOX_COLOR_ERROR=1
+ROLL_BOX_COLOR_SUCCESS=2
+ROLL_BOX_COLOR_INFO=7
+
 function boxinfo() {
-  box 7 "$@"
+  box "${ROLL_BOX_COLOR_INFO}" "$@"
 }
 
 function boxsuccess() {
-  box 2 "$@"
+  box "${ROLL_BOX_COLOR_SUCCESS}" "$@"
 }
 
 function boxerror() {
-  box 1 "$@"
+  box "${ROLL_BOX_COLOR_ERROR}" "$@"
 }
 
-function version {
-  echo "$@" | awk -F. '{ printf("%d%03d%03d%03d\n", $1,$2,$3,$4); }';
+## print a dotted version (up to four numeric parts) as one comparable integer
+function version() {
+  echo "$@" | awk -F. '{ printf("%d%03d%03d%03d\n", $1,$2,$3,$4); }'
+}
+
+## versionAtLeast <installed> <required>
+## True when the installed dotted version is at least the required one. The integers are compared in
+## base 10: a 0.x version prints with a leading zero, which `[[ -ge ]]` would read as octal.
+function versionAtLeast() {
+  local installed required
+  installed="$(version "$1")"
+  required="$(version "$2")"
+  (( 10#${installed} >= 10#${required} ))
 }
 
 ## capitalize the first letter of a string; bash 3.2 compatible
@@ -124,40 +145,77 @@ function capitalize() {
 ##
 ## usage: containsElement <needle> <haystack>
 ##
-function containsElement {
+function containsElement() {
   local e match="$1"
   shift
   for e; do [[ "$e" == "$match" ]] && return 0; done
   return 1
 }
 
+## Minimum docker compose version the compose fragments need
+ROLL_DOCKER_COMPOSE_REQUIRE="2.2.3"
+
+## The Docker checks run once per process tree. A check that passed exports its marker, and the
+## nested roll calls many commands make inherit it and skip the check:
+##   ROLL_DOCKER_COMPOSE_VERIFIED=1  the docker CLI exists and docker compose is new enough
+##   ROLL_DOCKER_RUNNING_VERIFIED=1  the daemon answered `docker system info`
+## Call the assert functions wherever a command needs Docker; after the first pass they cost nothing.
+
+## verify docker is installed and docker compose meets the version constraint
+function assertDockerCompose() {
+  local installed=""
+
+  if [[ "${ROLL_DOCKER_COMPOSE_VERIFIED:-}" == "1" ]]; then
+    return 0
+  fi
+
+  if ! command -v docker >/dev/null 2>&1; then
+    fatal "docker could not be found; please install and try again."
+  fi
+
+  installed="$(docker compose version | grep -oE '[0-9\.]+' | head -n1)"
+  if ! versionAtLeast "${installed}" "${ROLL_DOCKER_COMPOSE_REQUIRE}"; then
+    fatal "docker compose version should be ${ROLL_DOCKER_COMPOSE_REQUIRE} or higher (${installed} installed)"
+  fi
+
+  export ROLL_DOCKER_COMPOSE_VERIFIED=1
+}
+
 ## verify docker is running
-function assertDockerRunning {
+function assertDockerRunning() {
+  if [[ "${ROLL_DOCKER_RUNNING_VERIFIED:-}" == "1" ]]; then
+    return 0
+  fi
+
   if ! docker system info >/dev/null 2>&1; then
     fatal "Docker does not appear to be running. Please start Docker."
   fi
+
+  export ROLL_DOCKER_RUNNING_VERIFIED=1
 }
 
 ## methods to peer global services requiring network connectivity with project networks
-function connectPeeredServices {
+function connectPeeredServices() {
+  local svc
   for svc in "${DOCKER_PEERED_SERVICES[@]}"; do
-    echo "Connecting ${svc} to $1 network"
-    (docker network connect "$1" ${svc} 2>&1| grep -v 'already exists in network') || true
+    info "Connecting ${svc} to $1 network"
+    (docker network connect "$1" "${svc}" 2>&1| grep -v 'already exists in network') || true
   done
 }
 
-function disconnectPeeredServices {
+function disconnectPeeredServices() {
+  local svc
   for svc in "${DOCKER_PEERED_SERVICES[@]}"; do
-    echo "Disconnecting ${svc} from $1 network"
-    (docker network disconnect "$1" ${svc} 2>&1| grep -v 'is not connected') || true
+    info "Disconnecting ${svc} from $1 network"
+    (docker network disconnect "$1" "${svc}" 2>&1| grep -v 'is not connected') || true
   done
 }
 
-# Probe the registry that `svc pull` actually needs, with a 3-second timeout.
-# Accept any HTTP response as proof of reachability (even 401 proves we reached the server).
-# Do not use -f so 401 is treated as successful connection.
+## Prints "true" when the registry roll's images come from (ROLL_IMAGE_REPOSITORY) answers within
+## three seconds, otherwise "false". Any HTTP response counts, a 401 included, so curl runs without
+## -f. Answers on stdout rather than by exit status because command packs test `$(isOnline) == true`.
 function isOnline() {
-  if curl -s -m 3 -o /dev/null "https://ghcr.io/v2/" 2>/dev/null; then
+  if curl -s -m 3 -o /dev/null "https://$(imageRegistryHost)/v2/" 2>/dev/null; then
     echo "true"
   else
     echo "false"
@@ -183,16 +241,16 @@ function sed_inplace() {
     local pattern="$1"
     local file="$2"
     local backup_ext="${3:-.bak}"
-    
+
     if [[ "$OSTYPE" == "darwin"* ]]; then
-        # macOS (BSD sed) - requires backup extension
+        ## macOS (BSD sed) - requires backup extension
         sed -i "$backup_ext" "$pattern" "$file"
     else
-        # Linux (GNU sed) - backup extension is optional
+        ## Linux (GNU sed) - backup extension is optional
         sed -i"$backup_ext" "$pattern" "$file"
     fi
-    
-    # Remove backup file if it exists and we used .bak extension
+
+    ## Remove backup file if it exists and we used .bak extension
     if [[ "$backup_ext" == ".bak" && -f "${file}${backup_ext}" ]]; then
         rm -f "${file}${backup_ext}"
     fi

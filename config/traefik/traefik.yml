@@ -6,7 +6,7 @@ providers:
     filename: /etc/traefik/dynamic.yml
   docker:
     network: roll
-    defaultRule: "Host(`{{ .Name }}.roll.test`)"
+    defaultRule: "Host(`{{ .Name }}.${ROLL_SERVICE_DOMAIN}`)"
     exposedByDefault: false
 entryPoints:
   http:

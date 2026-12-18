@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
-# Parse every command, help and util file with the running bash.
-#
-# Worth its own step because two classes of defect are invisible to both ShellCheck and Ubuntu CI:
-#
-#   1. bash 3.2 mis-parses an apostrophe inside a heredoc nested in $( ), even when the heredoc
-#      delimiter is quoted. backup.help and status.help both shipped broken this way - `roll backup
-#      --help` and `roll status --help` exited 2 on macOS - while parsing cleanly under bash 5.
-#   2. a .cmd that re-invokes `roll <itself> --help` recurses forever, because commands on
-#      ROLL_CMD_ANYARGS receive --help directly instead of roll rendering it. restore, restore-full
-#      and duplicate each did this, forking until killed.
-#
-# Run this under the system bash on macOS (bash 3.2) for the first check to mean anything.
+## Parse every command, help and util file with the running bash, and check that no command
+## re-invokes its own help.
+##
+## Run this under the system bash on macOS (bash 3.2): the parse check only means something there,
+## because ShellCheck and bash 5 both accept constructs bash 3.2 rejects (an apostrophe inside a
+## heredoc nested in $( ), for one). The help check applies to commands on ROLL_CMD_ANYARGS, which
+## receive --help themselves; a `roll <name> --help` inside such a command recurses forever.
 set -eu
 
 ROLL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -21,21 +16,22 @@ failed=0
 echo "bash ${BASH_VERSION} syntax check"
 for file in bin/roll commands/*.cmd commands/*/*.cmd commands/*.help commands/*/*.help utils/*.sh; do
     [[ -e "${file}" ]] || continue
-    if ! bash -n "${file}" 2>/dev/null; then
+    if ! errors="$(bash -n "${file}" 2>&1)"; then
         echo "  FAIL  ${file}"
-        bash -n "${file}" 2>&1 | sed 's/^/        /'
+        echo "${errors}" | sed 's/^/        /'
         failed=$((failed + 1))
     fi
 done
 
 echo "self-referential --help check"
+anyargs=" $(sed -n 's/.*ROLL_CMD_ANYARGS=(\(.*\)).*/\1/p' bin/roll) "
 for file in commands/*.cmd commands/*/*.cmd; do
     [[ -e "${file}" ]] || continue
     name="${file##*/}"
     name="${name%.cmd}"
     ## Only commands on ROLL_CMD_ANYARGS receive --help themselves; for everything else bin/roll
     ## renders the help and the inner call terminates, so it is not a defect there.
-    case " $(sed -n 's/.*ROLL_CMD_ANYARGS=(\(.*\)).*/\1/p' bin/roll) " in
+    case "${anyargs}" in
         *" ${name} "*) ;;
         *) continue ;;
     esac

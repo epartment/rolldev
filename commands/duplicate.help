@@ -11,25 +11,33 @@ ROLL_USAGE=$(cat <<EOF
   Duplicates the current Roll environment to a new environment with a different name.
 
 \033[33mArguments:\033[0m
-  <new-environment-name>    Name for the new environment (required)
+  <new-environment-name>    Name for the new environment (required): lowercase letters,
+                            digits, hyphens and underscores, starting with a letter or digit
 
 \033[33mOptions:\033[0m
   -h, --help              Display this help menu
   -q, --quiet             Suppress output messages
+  -v, --verbose           Show the output of every step
   -f, --force             Overwrite existing target directory
-  --dry-run              Show what would be done without executing
-  --encrypt              Encrypt backup with interactive password prompt
-  --no-source            Don't include source code in duplication
-  --no-start             Don't start the new environment automatically
+  --dry-run               Show what would be done without executing
+  --encrypt               Encrypt the intermediate backup; the passphrase is read from
+                          ROLL_BACKUP_PASSPHRASE, or prompted for
+  --encrypt=PASSPHRASE    Same, with the passphrase given directly (exposed in the
+                          process list and shell history)
+  --no-source             Copy only .env.roll and .roll/, not the source code
+  --no-start              Do not start the new environment at the end
+  --no-urls               Do not rewrite the domain in the database URLs
+  --no-magento-commands   Skip the Magento commands run after the URL update
 
 \033[33mExamples:\033[0m
   duplicate moduleshop-upgrade              # Basic duplication
-  duplicate moduleshop-staging --encrypt    # With encryption 
+  duplicate moduleshop-staging --encrypt    # With encryption
   duplicate moduleshop-upgrade --dry-run    # Preview what would happen
 
 \033[33mNotes:\033[0m
-  • Creates new environment in ../new-environment-name/
-  • Generates new SSL certificates automatically
-  • Updates database URLs for new environment
+  • Creates the new environment in ../new-environment-name/
+  • The source environment is stopped for the backup and is not started again
+  • Signs an SSL certificate for the new domain
+  • Replaces the old domain with the new one in each stored URL, keeping per-store hosts
 EOF
-) 
+)

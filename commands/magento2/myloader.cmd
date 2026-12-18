@@ -5,38 +5,19 @@ ROLL_ENV_PATH="$(locateEnvPath)" || exit $?
 loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
 assertDockerRunning
 
-if [[ "${ROLL_ENV_TYPE}" != "magento2" ]]; then
-    warning "This command is only available for Magento 2 projects" && exit 1
-fi
-
-if [[ ${ROLL_DB:-1} -eq 0 ]]; then
-    fatal "Database environment is not used (ROLL_DB=0)."
-fi
-
-## load connection information from the running db container
-DB_CONTAINER=$(roll env ps -q db)
-if [[ ! ${DB_CONTAINER} ]]; then
-    fatal "No container found for db service. Is the environment running?"
-fi
-
-eval "$(
-    docker container inspect "${DB_CONTAINER}" --format '
-        {{- range .Config.Env }}{{with split . "=" -}}
-            {{- index . 0 }}='\''{{ range $i, $v := . }}{{ if $i }}{{ $v }}{{ end }}{{ end }}'\''{{println}}
-        {{- end }}{{ end -}}
-    ' | grep "^MYSQL_"
-)"
+source "${ROLL_DIR}/utils/mydumper.sh"
+loadMydumperContext
 
 ## allow return codes from sub-process to bubble up normally
 trap '' ERR
 
 ## default input directory (project-relative, produced by `roll mydumper`)
-MYLOADER_INPUT_DIR="var/mydumper"
+MYLOADER_INPUT_DIR="${MYDUMPER_DEFAULT_DIR}"
 
 ## Strips the ENCRYPTION table option and remaps utf8mb4_0900_* collations in mydumper schema
 ## files. MySQL 8 emits both, MariaDB rejects them, and only the schema files carry them — data
 ## files are never touched.
-normalizeMyloaderSchemaDdl() {
+function normalizeMyloaderSchemaDdl() {
     local dump_dir="$1"
 
     if [[ ! -d "${dump_dir}" ]]; then
@@ -116,31 +97,45 @@ if [[ ${NORMALIZE_SOURCE_DDL} -eq 1 ]]; then
 fi
 
 ## Inject the connection details (read from the db container) and location defaults; all other
-## flags are passed straight through to myloader.
-MYLOADER_ARGS=(--host=db --user=root --password="${MYSQL_ROOT_PASSWORD}")
+## flags are passed straight through to myloader. The password is passed by runMydumperTool.
+MYLOADER_ARGS=(--host=db --user=root)
 [[ ${HAS_DATABASE} -eq 0 ]] && MYLOADER_ARGS+=(--database="${MYSQL_DATABASE}")
 [[ ${HAS_DIRECTORY} -eq 0 ]] && MYLOADER_ARGS+=(--directory="${MYLOADER_INPUT_DIR}")
 
+## explainMyloaderFailure <log file>
+## Name the likely cause of a failed run that did not use --normalize-source-ddl. MySQL 8 dumps
+## loaded into MariaDB abort on the ENCRYPTION table option or utf8mb4_0900_* collations, and
+## myloader's own message for both is an unhelpful "Trace/breakpoint trap (core dumped)".
+function explainMyloaderFailure() {
+    local log="$1" message="" hint=""
+
+    if grep -qE "ERROR 1911|Unknown option 'ENCRYPTION'" "${log}"; then
+        message="myloader failed: the dump's schema uses the ENCRYPTION table option, which MariaDB does not support."
+        hint="strip it"
+    elif grep -qE "ERROR 1273|Unknown collation|utf8mb4_0900" "${log}"; then
+        message="myloader failed: the dump's schema uses a utf8mb4_0900_* collation, which MariaDB does not support."
+        hint="remap it"
+    elif grep -q "Trace/breakpoint trap" "${log}"; then
+        message="myloader crashed (Trace/breakpoint trap). This is the typical symptom of restoring a MySQL 8 dump into MariaDB: the ENCRYPTION table option or a utf8mb4_0900_* collation in the schema is unsupported by MariaDB."
+        hint="strip/remap these"
+    else
+        return 0
+    fi
+
+    error "${message}"
+    info "Retry with --normalize-source-ddl to ${hint} automatically."
+}
+
 ## Capture myloader's output (pipefail in a subshell, so the pipeline reports myloader's exit
-## code rather than tee's) so a failed run without --normalize-source-ddl can be diagnosed: MySQL
-## 8 dumps loaded into MariaDB abort on the ENCRYPTION table option or utf8mb4_0900_* collations,
-## and myloader's own message for both is an unhelpful "Trace/breakpoint trap (core dumped)".
+## code rather than tee's) so a failed run can be diagnosed. The log is removed explicitly rather
+## than by an EXIT trap, which would replace whatever EXIT trap the calling shell already has.
 MYLOADER_LOG="$(mktemp)"
-trap 'rm -f "${MYLOADER_LOG}"' EXIT
 MYLOADER_EXIT=0
-(set -o pipefail; "${ROLL_DIR}/bin/roll" cli myloader "${MYLOADER_ARGS[@]}" "${FILTERED_ARGS[@]}" 2>&1 | tee "${MYLOADER_LOG}") || MYLOADER_EXIT=$?
+(set -o pipefail; runMydumperTool myloader "${MYLOADER_ARGS[@]}" "${FILTERED_ARGS[@]}" 2>&1 | tee "${MYLOADER_LOG}") || MYLOADER_EXIT=$?
 
 if [[ ${MYLOADER_EXIT} -ne 0 && ${NORMALIZE_SOURCE_DDL} -eq 0 ]]; then
-    if grep -qE "ERROR 1911|Unknown option 'ENCRYPTION'" "${MYLOADER_LOG}"; then
-        error "myloader failed: the dump's schema uses the ENCRYPTION table option, which MariaDB does not support."
-        info "Retry with --normalize-source-ddl to strip it automatically."
-    elif grep -qE "ERROR 1273|Unknown collation|utf8mb4_0900" "${MYLOADER_LOG}"; then
-        error "myloader failed: the dump's schema uses a utf8mb4_0900_* collation, which MariaDB does not support."
-        info "Retry with --normalize-source-ddl to remap it automatically."
-    elif grep -q "Trace/breakpoint trap" "${MYLOADER_LOG}"; then
-        error "myloader crashed (Trace/breakpoint trap). This is the typical symptom of restoring a MySQL 8 dump into MariaDB: the ENCRYPTION table option or a utf8mb4_0900_* collation in the schema is unsupported by MariaDB."
-        info "Retry with --normalize-source-ddl to strip/remap these automatically."
-    fi
+    explainMyloaderFailure "${MYLOADER_LOG}"
 fi
 
+rm -f "${MYLOADER_LOG}"
 exit "${MYLOADER_EXIT}"

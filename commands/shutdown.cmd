@@ -18,8 +18,6 @@ function listRunningComposeProjects() {
         --filter "label=com.docker.compose.project" \
         --format '{{.Label "com.docker.compose.project"}}{{"\t"}}{{.Label "com.docker.compose.project.working_dir"}}' \
         | sort -u
-
-    return 0
 }
 
 ## The names of every environment roll created a network for, one per line. networks.base.yml labels
@@ -29,15 +27,23 @@ function listRollNetworkEnvNames() {
     docker network ls \
         --filter "label=dev.roll.environment.name" \
         --format '{{.Label "dev.roll.environment.name"}}'
-
-    return 0
 }
 
-## The environment name a project's .env.roll declares, or nothing
+## The environment name a project's .env.roll declares, or nothing (a missing key is not a failure)
 function envNameInDir() {
     local dir="$1"
 
     grep -m1 '^ROLL_ENV_NAME=' "${dir}/.env.roll" 2>/dev/null | cut -d '=' -f2- | tr -d '\r"'\'
+
+    return 0
+}
+
+## Leaves a running project alone, saying why and how to stop it by hand
+function skipProject() {
+    local project="$1" reason="$2"
+
+    warning "Skipping ${project}: ${reason} Stop it with: docker stop \$(docker ps -q --filter label=com.docker.compose.project=${project})"
+    skipped=$((skipped + 1))
 
     return 0
 }
@@ -54,14 +60,12 @@ while IFS=$'\t' read -r project dir; do
         ## not a roll environment: a compose project roll did not start
         [[ $'\n'"${rollNetworkEnvNames}"$'\n' == *$'\n'"${project}"$'\n'* ]] || continue
 
-        warning "Skipping ${project}: ${dir:-its project directory}/.env.roll no longer exists, so roll env down cannot be run for it. Stop it with: docker stop \$(docker ps -q --filter label=com.docker.compose.project=${project})"
-        skipped=$((skipped + 1))
+        skipProject "${project}" "${dir:-its project directory}/.env.roll no longer exists, so roll env down cannot be run for it."
         continue
     fi
 
     if [[ "$(envNameInDir "${dir}")" != "${project}" ]]; then
-        warning "Skipping ${project}: ${dir}/.env.roll no longer names it, so roll env down there would target another environment. Stop it with: docker stop \$(docker ps -q --filter label=com.docker.compose.project=${project})"
-        skipped=$((skipped + 1))
+        skipProject "${project}" "${dir}/.env.roll no longer names it, so roll env down there would target another environment."
         continue
     fi
 

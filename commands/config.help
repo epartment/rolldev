@@ -10,17 +10,17 @@ ROLL_USAGE=$(cat <<EOF
 \033[33mCommands:\033[0m
   show [filter]         Display current environment configuration
                         Optional filter to show only matching keys (regex)
-  
+
   validate [file]       Validate configuration file syntax and values
                         Uses current environment config if no file specified
-  
+
   conflicts             Check for configuration conflicts and compatibility issues
-  
+
   schema                Display the configuration schema with all available options
-  
+
   set <key> <value>     Set configuration value in current environment
                         Creates backup before modifying
-  
+
   get <key> [default]   Get configuration value from current environment
                         Returns default if key is not set
 
@@ -73,4 +73,4 @@ ROLL_USAGE=$(cat <<EOF
     after asking - the existing database volume is not readable by the other engine
   • Changing a version only edits .env.roll; apply it with 'roll env down && roll env up'
 EOF
-) 
+)

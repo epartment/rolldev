@@ -5,7 +5,12 @@
 
 ROLL_USAGE=$(cat <<EOF
 \033[33mUsage:\033[0m
-  vnc [index]
+  vnc [index] [service]
+
+  Connects to the VNC server of a Selenium container (needs ROLL_SELENIUM=1 and
+  ROLL_SELENIUM_DEBUG=1 in .env.roll).
+    index    Which container of the service to use, starting at 1 (default: 1)
+    service  Compose service name to connect to (default: selenium)
 
 \033[33mOptions:\033[0m
   -h, --help        Display this help menu

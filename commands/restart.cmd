@@ -5,5 +5,4 @@
 trap '' ERR
 
 "${ROLL_DIR}/bin/roll" stop
-sleep 1
 "${ROLL_DIR}/bin/roll" start

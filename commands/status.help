@@ -18,4 +18,3 @@ ANSI escapes and no credentials: a projects array (name, type, dir, url,
 network, containers) and a services array (name, status).
 USAGE
 )
-

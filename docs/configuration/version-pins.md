@@ -32,8 +32,9 @@ fallback is removed and a missing pin becomes an error.
 roll config fix-pins
 ```
 
-This appends the missing pins to `.env.roll`, using the versions the project runs today, after
-taking a timestamped backup. Because the values are the ones already in effect, running it never
+This writes the missing pins into `.env.roll`, using the versions the project runs today, after
+taking a timestamped backup it names. A commented pin the environment template shipped for the same
+key (`#OPENSEARCH_VERSION=2.19`) is replaced rather than left beside a second line. Because the values are the ones already in effect, running it never
 changes which images come up — verify with `roll env config` before and after if you want to see
 that for yourself.
 

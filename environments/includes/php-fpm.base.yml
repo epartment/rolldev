@@ -34,7 +34,7 @@ services:
       - OSTYPE=${OSTYPE:-linux}
       - ADD_PHP_EXT=${ADD_PHP_EXT:-}
       - ROLL_ENV_NAME=${ROLL_ENV_NAME:-}
-      - ROLL_NEWRELIC=${ROLL_NEWRELIC:-0}
+      - ROLL_NEWRELIC=${ROLL_NEWRELIC}
       - NEWRELIC_LICENSE_KEY=${NEWRELIC_LICENSE_KEY:-}
       - NEWRELIC_APP_NAME=${NEWRELIC_APP_NAME:-}
     volumes: *volumes
@@ -58,7 +58,7 @@ services:
       - OSTYPE=${OSTYPE:-linux}
       - ADD_PHP_EXT=${ADD_PHP_EXT:-}
       - ROLL_ENV_NAME=${ROLL_ENV_NAME:-}
-      - ROLL_NEWRELIC=${ROLL_NEWRELIC:-0}
+      - ROLL_NEWRELIC=${ROLL_NEWRELIC}
       - NEWRELIC_LICENSE_KEY=${NEWRELIC_LICENSE_KEY:-}
       - NEWRELIC_APP_NAME=${NEWRELIC_APP_NAME:-}
     volumes: *volumes
