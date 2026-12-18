@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 [[ ! ${ROLL_DIR} ]] && >&2 echo -e "\033[31mThis script is not intended to be run directly!\033[0m" && exit 1
-## @description: Stop the RollDev core services.
+## @description: Stop the current project environment.
 ## @category: environment
 
 ROLL_USAGE=$(cat <<EOF
 \033[33mUsage:\033[0m
   stop
+
+  Runs roll env down for the current project environment (the core services are managed by roll svc).
 \033[33mOptions:\033[0m
   -h, --help        Display this help menu
 EOF

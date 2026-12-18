@@ -53,10 +53,10 @@ RollDev version $(cat ${ROLL_DIR}/version)
   version           	Show version information
 
 \033[33mEnvironment commands:\033[0m
-  start         	Starting current environment (simulair to \033[31m'roll env up'\033[0m)
-  stop         		Stopping current environment (simulair to \033[31m'roll env down'\033[0m)
-  restart         	Restarting current environment (simulair to \033[31m'roll env up && roll env down'\033[0m)
-  bash         		Allocate TTY with shell (simulair to \033[31m'roll shell'\033[0m)
+  start         	Starting current environment (similar to \033[31m'roll env up'\033[0m)
+  stop         		Stopping current environment (similar to \033[31m'roll env down'\033[0m)
+  restart         	Restarting current environment (similar to \033[31m'roll env down && roll env up'\033[0m)
+  bash         		Allocate TTY with shell (similar to \033[31m'roll shell'\033[0m)
   cli \033[32m%command%\033[0m     	Run command inside container with TTY allocation
   clinotty \033[32m%command%\033[0m    Run command inside container without TTY allocation
   cliq \033[32m%command%\033[0m       Run command inside container without TTY allocation and suppress output
@@ -66,7 +66,6 @@ RollDev version $(cat ${ROLL_DIR}/version)
   composer \033[32m%command%\033[0m    run composer inside php-fpm container with params
   node \033[32m%command%\033[0m        Run node commands inside the container
   npm \033[32m%command%\033[0m         Run npm commands inside the container
-  magerun \033[32m%command%\033[0m     Run magerun commands inside the container
   add-php-ext \033[32m%ext%\033[0m 	add custom php extensions to the container
   browsersync  	      See browsersync domain and port values
 ${ENV_TYPE_USAGE:1}

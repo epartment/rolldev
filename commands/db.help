@@ -12,7 +12,7 @@ ROLL_USAGE=$(cat <<EOF
 
 \033[33mCommands:\033[0m
   connect                  Launches an interactive mysql session within the current project environment
-  import                   Reads data from stdin and loads it into the current project\047s mysql database
+  import                   Reads data from stdin and loads it into the mysql database of the current project
   dump                     Dumps database from db container via mysqldump
 EOF
 )

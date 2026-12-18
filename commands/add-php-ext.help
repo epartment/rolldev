@@ -5,7 +5,11 @@
 
 ROLL_USAGE=$(cat <<EOF
 \033[33mUsage:\033[0m
-  install-php-extensions [php-ext]
+  add-php-ext <php-ext> [<php-ext>...]
+
+  Installs the extensions with install-php-extensions in the php-fpm and php-debug containers.
+  With no arguments, prints this help.
+
 \033[33mOptions:\033[0m
   -h, --help        Display this help menu
 EOF

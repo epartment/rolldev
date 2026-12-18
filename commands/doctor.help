@@ -5,12 +5,9 @@
 
 ROLL_USAGE=$(cat <<EOF
 \033[33mUsage:\033[0m
-  roll doctor
-  roll doctor --format json
-  roll doctor --ignore-services=nginx,elasticsearch
-  roll env doctor
-  roll env doctor --format json
-  roll env doctor --ignore-services=nginx,elasticsearch
+  doctor [--format human|json] [--ignore-services=<a,b>]
+
+  Also available as env doctor.
 
 \033[33mDescription:\033[0m
   Checks whether the current project environment is actually fit to run, and reports one line per

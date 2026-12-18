@@ -20,7 +20,6 @@ ROLL_USAGE=$(cat <<EOF
 
 \033[33mExamples:\033[0m
   roll version              # Display current Roll version
-  roll --version            # Alternative syntax (if supported)
 
 \033[33mUse Cases:\033[0m
   • Check which version of Roll is currently installed
@@ -35,6 +34,6 @@ ROLL_USAGE=$(cat <<EOF
 
 \033[33mSee Also:\033[0m
   roll --help               # General Roll help
-  roll env show             # Show current environment information
+  roll describe             # Show current environment information
 EOF
-) 
+)

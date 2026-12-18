@@ -3,7 +3,10 @@
 ## @description: Run npm inside the project php-fpm container.
 ## @category: utility
 
-NPM_HELP=$("${ROLL_DIR}/bin/roll" cli "npm --help")
+## The tool's own help comes from the running php-fpm container; with no project or a stopped
+## environment the nested call fails, and that must not abort rendering of this help.
+NPM_HELP=$("${ROLL_DIR}/bin/roll" cli "npm --help" 2>/dev/null) \
+  || NPM_HELP="(npm help is shown when run inside a project whose environment is up)"
 
 ROLL_USAGE=$(cat <<EOF
 ${NPM_HELP}

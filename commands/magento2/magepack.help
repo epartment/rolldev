@@ -5,7 +5,10 @@
 
 ROLL_USAGE=$(cat <<EOF
 \033[33mUsage:\033[0m
-  install-php-extensions [php-ext]
+  magepack
+
+  Runs \033[32mmagepack bundle\033[0m in the project magepack container. Takes no arguments.
+
 \033[33mOptions:\033[0m
   -h, --help        Display this help menu
 EOF
