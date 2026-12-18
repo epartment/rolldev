@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 [[ ! ${ROLL_DIR} ]] && >&2 echo -e "\033[31mThis script is not intended to be run directly!\033[0m" && exit 1
-## @description: Restart the RollDev core services.
+## @description: Restart the current project environment.
 ## @category: environment
 
 ROLL_USAGE=$(cat <<EOF
 \033[33mUsage:\033[0m
   restart
+
+  Runs roll stop, then roll start, for the current project environment.
 \033[33mOptions:\033[0m
   -h, --help        Display this help menu
 EOF

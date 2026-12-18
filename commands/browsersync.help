@@ -6,6 +6,8 @@
 ROLL_USAGE=$(cat <<EOF
 \033[33mUsage:\033[0m
   browsersync                 Display port info for browsersync
+  browsersync freeport        Print the first free host port for the Browsersync web server
+  browsersync freeport ui     Print the first free host port for the Browsersync UI
 \033[33mOptions:\033[0m
   -h, --help        Display this help menu
 EOF

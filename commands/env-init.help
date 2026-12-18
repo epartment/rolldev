@@ -22,7 +22,7 @@ ROLL_USAGE=$(cat <<EOF
                       https://epartment.github.io/rolldev/environments/types.html#local
 
   magento2            Nginx, varnish, php-fpm, db (mariadb), elasticsearch, redis,
-                      and rabbitmq services pre configured for Magento 2; on macOS
+                      and rabbitmq services pre-configured for Magento 2; on macOS
                       systems code files are synced into container using mutagen
                       session with pub/media, pub/static and var dirs excluded.
                       On Linux code is mounted natively.
@@ -37,10 +37,23 @@ ROLL_USAGE=$(cat <<EOF
                       pre-configured for running Symfony 4+
                       WEBROOT value of '/web/' is used by default
 
-  typo3               Typo3, php-fpm, db (mariadb), and redis services
-                      pre-configured for running Typo3
+  typo3               TYPO3, php-fpm, db (mariadb), and redis services
+                      pre-configured for running TYPO3
 
   wordpress           Nginx, php-fpm, db
-                      pre-configured for running Wordpress
+                      pre-configured for running WordPress
+
+  shopware            Nginx, php-fpm, db (mariadb), and redis services
+                      pre-configured for running Shopware; on macOS systems code files
+                      are synced into container using mutagen
+
+  akeneo              Nginx, php-fpm, db (mysql), and elasticsearch services
+                      pre-configured for running Akeneo
+
+  vuejs               Nginx, php-fpm, and db (mariadb) services
+                      pre-configured for running Vue.js
+
+  php                 Nginx and php-fpm services (no database by default)
+                      pre-configured for plain PHP projects
 EOF
 )

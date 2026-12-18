@@ -8,9 +8,10 @@ ENV_TYPE_USAGE=$(cat <<EOF
   magerun \033[32m%command%\033[0m     run magerun inside php-fpm container with params
   mydumper \033[32m%args%\033[0m       fast parallel logical dump of the db (defaults to \033[31mvar/mydumper\033[0m)
   myloader \033[32m%args%\033[0m       restore a mydumper dump into the db (defaults to \033[31mvar/mydumper\033[0m)
-  cache     		clean magento 2 cache (simulair to \033[31m'bin/magento cache:clean'\033[0m)
+  cache     		clean magento 2 cache (similar to \033[31m'bin/magento cache:clean'\033[0m)
   fixowns 		Fix ownerships inside container
   fixperms 		Fix permissions inside container
+  magepack              run magepack bundle inside the magepack container
   grunt \033[32m%command%\033[0m 	Run grunt inside container
   setup-grunt 		Setup grunt files inside container
   multistore \033[32m<command>\033[0m  Manage multi-store configuration (init, refresh, list)

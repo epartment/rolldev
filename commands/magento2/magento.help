@@ -3,7 +3,10 @@
 ## @description: Run bin/magento inside the project php-fpm container.
 ## @category: magento2
 
-MAGENTO_HELP=$("${ROLL_DIR}/bin/roll" cli "bin/magento")
+## The tool's own help comes from the running php-fpm container; with no project or a stopped
+## environment the nested call fails, and that must not abort rendering of this help.
+MAGENTO_HELP=$("${ROLL_DIR}/bin/roll" cli "bin/magento" 2>/dev/null) \
+  || MAGENTO_HELP="(bin/magento help is shown when run inside a project whose environment is up)"
 
 ROLL_USAGE=$(cat <<EOF
 ${MAGENTO_HELP}

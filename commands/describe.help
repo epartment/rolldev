@@ -4,12 +4,14 @@
 ## @category: environment
 
 ROLL_USAGE=$(cat <<EOF
+\033[33mUsage:\033[0m
+  describe
+  describe --format json
+
+  Also available as env describe.
+
 \033[33mDescription:\033[0m
   Display detailed information about the current RollDev environment
-
-\033[33mUsage:\033[0m
-  roll env describe
-  roll env describe --format json
 
 \033[33mOutput includes:\033[0m
   - Project name and path
@@ -20,10 +22,14 @@ ROLL_USAGE=$(cat <<EOF
   - PHP, Node, Composer versions
 
 \033[33mExamples:\033[0m
-  roll env describe               Show environment details
-  roll env describe --format json Same information as a single JSON object,
+  roll describe                   Show environment details
+  roll describe --format json     Same information as a single JSON object,
                                    no ANSI escapes and no credentials: name,
                                    type, dir, url, network, containers, and a
                                    services array (name, status, url, info)
+
+\033[33mOptions:\033[0m
+  --format human|json   Output format (default: human)
+  -h, --help            Display this help menu
 EOF
 )
