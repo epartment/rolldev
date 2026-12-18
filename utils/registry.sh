@@ -22,6 +22,10 @@ ROLL_REGISTRY_INITIALIZED=0
 ROLL_REGISTRY_METADATA_LOADED=0
 
 # Search-path tiers; a lower number wins when two directories provide the same command name.
+#   1 (PROJECT)  the project's .roll/commands, and the user's and RECLU's commands for this env type
+#   2 (USER)     the user's commands, and roll's own commands for this env type
+#   3 (RECLU)    RECLU's commands
+#   4 (BUILTIN)  roll's own commands
 ROLL_REGISTRY_TIER_PROJECT=1
 ROLL_REGISTRY_TIER_USER=2
 ROLL_REGISTRY_TIER_RECLU=3
