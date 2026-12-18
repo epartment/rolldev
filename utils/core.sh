@@ -109,8 +109,15 @@ function boxerror() {
   box 1 "$@"
 }
 
+## print a dotted version (up to four numeric parts) as one comparable integer
 function version {
-  echo "$@" | awk -F. '{ printf("%d%03d%03d%03d\n", $1,$2,$3,$4); }';
+  echo "$@" | awk -F. '{ printf("%d%03d%03d%03d\n", $1,$2,$3,$4); }'
+}
+
+## versionAtLeast <installed> <required>
+## True when the installed dotted version is at least the required one.
+function versionAtLeast {
+  [[ "$(version "$1")" -ge "$(version "$2")" ]]
 }
 
 ## capitalize the first letter of a string; bash 3.2 compatible
@@ -131,11 +138,46 @@ function containsElement {
   return 1
 }
 
+## Minimum docker compose version the compose fragments need
+ROLL_DOCKER_COMPOSE_REQUIRE="2.2.3"
+
+## The Docker checks run once per process tree. A check that passed exports its marker, and the
+## nested roll calls many commands make inherit it and skip the check:
+##   ROLL_DOCKER_COMPOSE_VERIFIED=1  the docker CLI exists and docker compose is new enough
+##   ROLL_DOCKER_RUNNING_VERIFIED=1  the daemon answered `docker system info`
+## Call the assert functions wherever a command needs Docker; after the first pass they cost nothing.
+
+## verify docker is installed and docker compose meets the version constraint
+function assertDockerCompose {
+  local installed=""
+
+  if [[ "${ROLL_DOCKER_COMPOSE_VERIFIED:-}" == "1" ]]; then
+    return 0
+  fi
+
+  if ! command -v docker >/dev/null 2>&1; then
+    fatal "docker could not be found; please install and try again."
+  fi
+
+  installed="$(docker compose version | grep -oE '[0-9\.]+' | head -n1)"
+  if ! versionAtLeast "${installed}" "${ROLL_DOCKER_COMPOSE_REQUIRE}"; then
+    fatal "docker compose version should be ${ROLL_DOCKER_COMPOSE_REQUIRE} or higher (${installed} installed)"
+  fi
+
+  export ROLL_DOCKER_COMPOSE_VERIFIED=1
+}
+
 ## verify docker is running
 function assertDockerRunning {
+  if [[ "${ROLL_DOCKER_RUNNING_VERIFIED:-}" == "1" ]]; then
+    return 0
+  fi
+
   if ! docker system info >/dev/null 2>&1; then
     fatal "Docker does not appear to be running. Please start Docker."
   fi
+
+  export ROLL_DOCKER_RUNNING_VERIFIED=1
 }
 
 ## methods to peer global services requiring network connectivity with project networks

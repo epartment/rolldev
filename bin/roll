@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -e
-trap 'error "$(printf "Command \`%s\` at $BASH_SOURCE:$LINENO failed with exit code $?" "$BASH_COMMAND")"' ERR
 
 ## find directory where this script is located following symlinks if necessary
 readonly ROLL_DIR="$(
@@ -13,6 +12,7 @@ readonly ROLL_DIR="$(
   && pwd
 )"
 source "${ROLL_DIR}/utils/core.sh"
+trap 'error "Command \`${BASH_COMMAND}\` at ${BASH_SOURCE[0]}:${LINENO} failed with exit code $?"' ERR
 source "${ROLL_DIR}/utils/interact.sh"
 source "${ROLL_DIR}/utils/config.sh"
 source "${ROLL_DIR}/utils/images.sh"
@@ -20,22 +20,11 @@ source "${ROLL_DIR}/utils/registry.sh"
 source "${ROLL_DIR}/utils/env.sh"
 source "${ROLL_DIR}/utils/backup.sh"
 
-## verify docker is installed
-if ! which docker >/dev/null; then
-  fatal "docker could not be found; please install and try again."
-fi
-
-## verify docker compose meets version constraint
-DOCKER_COMPOSE_REQUIRE="2.2.3"
-DOCKER_COMPOSE_VERSION="$(docker compose version | grep -oE '[0-9\.]+' | head -n1)"
-if ! test $(version ${DOCKER_COMPOSE_VERSION}) -ge $(version ${DOCKER_COMPOSE_REQUIRE}); then
-  fatal "docker compose version should be ${DOCKER_COMPOSE_REQUIRE} or higher (${DOCKER_COMPOSE_VERSION} installed)"
-fi
-
 ## define and export global shared directory paths
-export readonly ROLL_HOME_DIR="${ROLL_HOME_DIR:-"$HOME/.roll"}"
-export readonly ROLL_SSL_DIR="${ROLL_HOME_DIR}/ssl"
-export readonly ROLL_COMPOSER_DIR="${ROLL_COMPOSER_DIR:-"$HOME/.composer"}"
+export ROLL_HOME_DIR="${ROLL_HOME_DIR:-"$HOME/.roll"}"
+export ROLL_SSL_DIR="${ROLL_HOME_DIR}/ssl"
+export ROLL_COMPOSER_DIR="${ROLL_COMPOSER_DIR:-"$HOME/.composer"}"
+readonly ROLL_HOME_DIR ROLL_SSL_DIR ROLL_COMPOSER_DIR
 
 ## declare variables for flags and arguments
 declare ROLL_HELP=
@@ -43,10 +32,15 @@ declare ROLL_PARAMS=()
 declare ROLL_CMD_VERB=
 declare ROLL_CMD_EXEC=
 declare ROLL_CMD_HELP=
+## Commands that receive every argument, flags and --help included, untouched in "$@". Kept on one
+## line: .github/scripts/test-syntax.sh reads this list from this line.
 declare ROLL_CMD_ANYARGS=(svc env db redis sync shell debug rootnotty rootshell clinotty root node npm cli copyfromcontainer copytocontainer composer grunt magento magerun mydumper myloader backup restore restore-full duplicate magento2-init epartment-init pull tapsync status describe registry doctor image-cleanup)
+## Commands that never call docker, so they skip the Docker and Compose checks. Every other command,
+## including a project, user or RECLU command roll cannot inspect, is checked before it runs.
+declare ROLL_CMD_DOCKERFREE=(version config registry env-init has-command)
 
 ## parse first argument as command and determine validity
-if (( "$#" )); then
+if (( $# )); then
   ## local project directory if running within one; don't fail if it can't be found
   ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)" || true
   renderEnvType
@@ -63,7 +57,7 @@ else
 fi
 
 ## parse arguments
-while (( "$#" )); do
+while (( $# )); do
   case "$1" in
     -h|--help)
       ## pass --help to command if it accepts any args, otherwise show roll help
@@ -75,7 +69,7 @@ while (( "$#" )); do
       shift
       containsElement "${ROLL_CMD_VERB}" "${ROLL_CMD_ANYARGS[@]}" || break
       ;;
-    -*|--*=) # unsupported flags (unless command is on 'anyargs' list and consumes anything as params)
+    -*) # unsupported flags (unless command is on 'anyargs' list and consumes anything as params)
       containsElement "${ROLL_CMD_VERB}" "${ROLL_CMD_ANYARGS[@]}" && break
       fatal "Unsupported flag $1"
       ;;
@@ -85,6 +79,12 @@ while (( "$#" )); do
       ;;
   esac
 done
+
+## verify docker is installed and docker compose meets the version constraint; help for a command
+## is included, because several help files run docker compose to render their usage
+if [[ -n "${ROLL_CMD_VERB}" ]] && ! containsElement "${ROLL_CMD_VERB}" "${ROLL_CMD_DOCKERFREE[@]}"; then
+  assertDockerCompose
+fi
 
 ## display command specific usage info if help flag is set
 if [[ ${ROLL_HELP} ]]; then

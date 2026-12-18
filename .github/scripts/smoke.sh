@@ -175,6 +175,36 @@ out="$(with_config_utils '
 ' "${CONFIG_PROJECT}")"
 [[ "${out}" == "0 0 0" ]] || fail "magento2 type defaults overrode an explicit 0: ${out}"
 
+>&3 echo "+ locateEnvPath: a relative .env.roll symlink resolves from the link's directory"
+mkdir -p "${TMP_DIR}/stack/sub/deeper"
+printf 'ROLL_ENV_NAME=stack\nROLL_ENV_TYPE=magento2\n' > "${TMP_DIR}/stack/.env.roll"
+ln -s ../.env.roll "${TMP_DIR}/stack/sub/.env.roll"
+for dir in "${TMP_DIR}/stack/sub" "${TMP_DIR}/stack/sub/deeper"; do
+  out="$(cd -- "${dir}" && with_config_utils 'locateEnvPath')"
+  [[ "${out}" == "${TMP_DIR}/stack" ]] || fail "locateEnvPath from ${dir} returned ${out}, not ${TMP_DIR}/stack"
+done
+
+# Docker-free commands must not touch docker at all, and a Docker command must check it first. A
+# docker stub first on PATH records every call and reports no compose version.
+>&3 echo "+ Docker checks run only for commands that use Docker"
+mkdir -p "${TMP_DIR}/stub-bin"
+printf '#!/bin/sh\necho "$*" >> "%s/docker-calls"\nexit 1\n' "${TMP_DIR}" > "${TMP_DIR}/stub-bin/docker"
+chmod +x "${TMP_DIR}/stub-bin/docker"
+(
+  cd -- "${TMP_DIR}"
+  export PATH="${TMP_DIR}/stub-bin:${PATH}"
+  unset ROLL_DOCKER_COMPOSE_VERIFIED ROLL_DOCKER_RUNNING_VERIFIED
+  run version >/dev/null
+  run config show >/dev/null
+  run registry list >/dev/null
+  run has-command env
+  [[ ! -e "${TMP_DIR}/docker-calls" ]] || fail "a Docker-free command called docker: $(cat "${TMP_DIR}/docker-calls")"
+  if run env config >/dev/null 2>&1; then
+    fail "roll env config ran with no usable docker compose"
+  fi
+  grep -q '^compose version' "${TMP_DIR}/docker-calls" || fail "roll env config did not check docker compose"
+)
+
 "${SCRIPT_DIR}/test-syntax.sh"
 "${SCRIPT_DIR}/test-interact.sh" < /dev/null
 

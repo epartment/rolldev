@@ -59,7 +59,7 @@ function checkGum() {
         return 0
     fi
 
-    if ! test "$(version "${installed}")" -ge "$(version "${ROLL_GUM_REQUIRE}")"; then
+    if ! versionAtLeast "${installed}" "${ROLL_GUM_REQUIRE}"; then
         warning "gum ${installed} is older than the required ${ROLL_GUM_REQUIRE}; please upgrade it."
         gumInstallHint
         return 0
@@ -86,7 +86,7 @@ function assertGum() {
         return 0
     fi
 
-    if ! test "$(version "${installed}")" -ge "$(version "${ROLL_GUM_REQUIRE}")"; then
+    if ! versionAtLeast "${installed}" "${ROLL_GUM_REQUIRE}"; then
         fatal "gum ${ROLL_GUM_REQUIRE} or newer is required (${installed} installed); please upgrade it."
     fi
 

@@ -1,34 +1,47 @@
 #!/usr/bin/env bash
 [[ ! ${ROLL_DIR} ]] && >&2 echo -e "\033[31mThis script is not intended to be run directly!\033[0m" && exit 1
 
+## locateEnvPath
+## Prints the project directory for the working directory: the nearest directory upwards whose
+## .env.roll has both a ROLL_ENV_NAME and a ROLL_ENV_TYPE line. When that .env.roll is a symlink, as
+## a sub-stack uses to share its parent's file, prints the directory of the link's target, a
+## relative target being resolved from the directory that holds the link. The walk itself forks
+## nothing: every command calls this, and every nested roll call does again.
 function locateEnvPath () {
-    local ROLL_ENV_PATH="$(pwd -P)"
-    while [[ "${ROLL_ENV_PATH}" != "/" ]]; do
-        if [[ -f "${ROLL_ENV_PATH}/.env.roll" ]] \
-            && grep "^ROLL_ENV_NAME" "${ROLL_ENV_PATH}/.env.roll" >/dev/null \
-            && grep "^ROLL_ENV_TYPE" "${ROLL_ENV_PATH}/.env.roll" >/dev/null
-        then
-            break
+    local env_path line has_name has_type link_target
+    env_path="$(pwd -P)"
+
+    while [[ "${env_path}" != "/" ]]; do
+        if [[ -f "${env_path}/.env.roll" ]]; then
+            has_name=0
+            has_type=0
+            while IFS= read -r line || [[ -n "${line}" ]]; do
+                case "${line}" in
+                    ROLL_ENV_NAME*) has_name=1 ;;
+                    ROLL_ENV_TYPE*) has_type=1 ;;
+                esac
+            done < "${env_path}/.env.roll"
+            if [[ ${has_name} -eq 1 && ${has_type} -eq 1 ]]; then
+                break
+            fi
         fi
-        ROLL_ENV_PATH="$(dirname "${ROLL_ENV_PATH}")"
+        env_path="${env_path%/*}"
+        if [[ -z "${env_path}" ]]; then
+            env_path="/"
+        fi
     done
 
-    if [[ "${ROLL_ENV_PATH}" = "/" ]]; then
-        >&2 echo -e "\033[31mEnvironment config could not be found. Please run \"roll env-init\" and try again!\033[0m"
+    if [[ "${env_path}" == "/" ]]; then
+        error "Environment config could not be found. Please run \"roll env-init\" and try again!"
         return 1
     fi
 
-    ## Resolve .env.roll symlink should it exist in project sub-directory allowing sub-stacks to use relative link to parent
-    ROLL_ENV_PATH="$(
-        cd "$(
-            dirname "$(
-                (readlink "${ROLL_ENV_PATH}/.env.roll" || echo "${ROLL_ENV_PATH}/.env.roll")
-            )"
-        )" >/dev/null \
-        && pwd
-    )"
+    if [[ -L "${env_path}/.env.roll" ]]; then
+        link_target="$(readlink "${env_path}/.env.roll")"
+        env_path="$(cd "${env_path}" && cd "$(dirname "${link_target}")" >/dev/null && pwd -P)"
+    fi
 
-    echo "${ROLL_ENV_PATH}"
+    echo "${env_path}"
 }
 
 # Legacy function - now uses centralized config system
