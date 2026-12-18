@@ -15,11 +15,31 @@ fi
 ## allow return codes from sub-process to bubble up normally
 trap '' ERR
 
-if [[ -f "${ROLL_HOME_DIR}/.env" ]]; then
-  initConfigSchema
-  loadConfigFromFile "${ROLL_HOME_DIR}/.env"
+loadGlobalServiceConfig
+if [[ -z "${ROLL_IMAGE_REPOSITORY:-}" ]]; then
+    setConfigDefault ROLL_IMAGE_REPOSITORY
 fi
-export ROLL_IMAGE_REPOSITORY="${ROLL_IMAGE_REPOSITORY:-"ghcr.io/epartment/roll"}"
+ROLL_SERVICE_DOMAIN="$(rollServiceDomain)"
+export ROLL_SERVICE_DOMAIN
+
+## Traefik's TLS configuration: the global service certificate as the default, plus every
+## certificate under ~/.roll/ssl/certs (as mounted at /etc/ssl/certs in the traefik container).
+function writeTraefikDynamicConfig() {
+    local target="$1" cert name
+    {
+        printf 'tls:\n  stores:\n    default:\n      defaultCertificate:\n'
+        printf '        certFile: /etc/ssl/certs/%s.crt.pem\n' "${ROLL_SERVICE_DOMAIN}"
+        printf '        keyFile: /etc/ssl/certs/%s.key.pem\n' "${ROLL_SERVICE_DOMAIN}"
+        printf '  certificates:\n'
+        for cert in "${ROLL_SSL_DIR}/certs/"*.crt.pem; do
+            [[ -f "${cert}" ]] || continue
+            name="${cert##*/}"
+            name="${name%.crt.pem}"
+            printf '    - certFile: /etc/ssl/certs/%s.crt.pem\n      keyFile: /etc/ssl/certs/%s.key.pem\n' \
+                "${name}" "${name}"
+        done
+    } > "${target}"
+}
 
 ## configure docker-compose files
 DOCKER_COMPOSE_ARGS=()
@@ -42,38 +62,21 @@ fi
 
 ## special handling when 'svc up' is run
 if [[ "${ROLL_PARAMS[0]}" == "up" ]]; then
-		# update images if needed
-		if [[ $(isOnline) == true ]]; then
-		  roll svc pull
-		fi
+    ## update images if needed
+    if [[ $(isOnline) == true ]]; then
+        "${ROLL_DIR}/bin/roll" svc pull
+    fi
 
-    ## sign certificate used by global services (by default roll.test)
-    ROLL_SERVICE_DOMAIN="$(getConfig ROLL_SERVICE_DOMAIN roll.test)"
+    ## sign certificate used by global services
     if [[ ! -f "${ROLL_SSL_DIR}/certs/${ROLL_SERVICE_DOMAIN}.crt.pem" ]]; then
         "${ROLL_DIR}/bin/roll" sign-certificate "${ROLL_SERVICE_DOMAIN}"
     fi
 
     ## copy configuration files into location where they'll be mounted into containers from
     mkdir -p "${ROLL_HOME_DIR}/etc/traefik"
-    cp "${ROLL_DIR}/config/traefik/traefik.yml" "${ROLL_HOME_DIR}/etc/traefik/traefik.yml"
-
-    ## generate dynamic traefik ssl termination configuration
-    cat > "${ROLL_HOME_DIR}/etc/traefik/dynamic.yml" <<-EOT
-		tls:
-		  stores:
-		    default:
-		      defaultCertificate:
-		        certFile: /etc/ssl/certs/${ROLL_SERVICE_DOMAIN}.crt.pem
-		        keyFile: /etc/ssl/certs/${ROLL_SERVICE_DOMAIN}.key.pem
-		  certificates:
-	EOT
-
-    for cert in $(find "${ROLL_SSL_DIR}/certs" -type f -name "*.crt.pem" | sed -E 's#^.*/ssl/certs/(.*)\.crt\.pem$#\1#'); do
-        cat >> "${ROLL_HOME_DIR}/etc/traefik/dynamic.yml" <<-EOF
-		    - certFile: /etc/ssl/certs/${cert}.crt.pem
-		      keyFile: /etc/ssl/certs/${cert}.key.pem
-		EOF
-    done
+    sed "s/\${ROLL_SERVICE_DOMAIN}/${ROLL_SERVICE_DOMAIN}/g" "${ROLL_DIR}/config/traefik/traefik.yml" \
+        > "${ROLL_HOME_DIR}/etc/traefik/traefik.yml"
+    writeTraefikDynamicConfig "${ROLL_HOME_DIR}/etc/traefik/dynamic.yml"
 
     ## always execute svc up using --detach mode
     if ! (containsElement "-d" "$@" || containsElement "--detach" "$@"); then
@@ -88,7 +91,7 @@ if [[ "${ROLL_PARAMS[0]}" == "pull" || "${ROLL_PARAMS[0]}" == "up" ]]; then
     recordRollImageIds
 fi
 
-ROLL_VERSION=$(cat ${ROLL_DIR}/version)
+ROLL_VERSION="$(cat "${ROLL_DIR}/version")"
 
 ## pass orchestration through to docker-compose
 ROLL_VERSION=${ROLL_VERSION:-"in-dev"} docker compose \
@@ -102,7 +105,7 @@ fi
 
 ## connect peered service containers to environment networks when 'svc up' is run
 if [[ "${ROLL_PARAMS[0]}" == "up" ]]; then
-    for network in $(docker network ls -f label=dev.roll.environment.name --format {{.Name}}); do
+    docker network ls -f label=dev.roll.environment.name --format '{{.Name}}' | while IFS= read -r network; do
         connectPeeredServices "${network}"
     done
 fi
