@@ -713,6 +713,13 @@ existing test configurations may use, so it was left as is.
 containing `@`, `/`, `:` or `?` makes TablePlus read a different host or path. Read from the code;
 not run (no TablePlus available).
 
+**M22. A `php` environment does not start without an SSH agent** —
+`environments/php/php.base.yml:5`. The type's placeholder `sample` service is built with
+`ssh: [default]`, and Docker refuses the build when `SSH_AUTH_SOCK` is unset (`invalid empty ssh agent
+socket`), so `roll env up` fails on a CI runner or a server with no agent. **Verified** on a GitHub
+Actions `ubuntu-latest` runner; the backup round trip works around it by starting a throwaway
+agent. *Suggested fix:* drop the `ssh` build option from the placeholder, or make it opt-in.
+
 ### Code review findings
 
 [CODE_REVIEW.md](CODE_REVIEW.md) (2026-12-18, version 0.8.7) held sixteen behaviour findings. Fifteen

@@ -47,9 +47,20 @@ function roll() {
   (cd -- "${PROJECT_DIR}" && "${ROLL_BIN[@]}" "$@")
 }
 
+## The php type's placeholder `sample` service builds with the SSH agent forwarded, and the build
+## fails without one (CI runners have none), so start a throwaway agent when none is running.
+STARTED_SSH_AGENT=0
+if [[ -z "${SSH_AUTH_SOCK:-}" ]]; then
+  eval "$(ssh-agent -s)" >/dev/null
+  STARTED_SSH_AGENT=1
+fi
+
 function cleanup() {
   roll env down -v >/dev/null 2>&1 || true
   rm -rf -- "${WORK_DIR}"
+  if [[ ${STARTED_SSH_AGENT} -eq 1 ]]; then
+    ssh-agent -k >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT
 
