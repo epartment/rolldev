@@ -26,32 +26,35 @@ ROLL_PROJECT_CONFIG_KEYS=()
 ROLL_CONFIG_LOADED_PATH=""
 ROLL_CONFIG_DERIVED_KEYS=()
 
-## Helper function to find index of key in array
+## findConfigIndex <key>
+## Sets ROLL_CONFIG_INDEX to the key's position in the config cache, or -1. Returns its answer in a
+## variable rather than on stdout, because it runs several times for every key on every load and a
+## $(...) caller would fork for each call.
 function findConfigIndex() {
-    local key="$1"
-    local i=0
-    for cached_key in "${ROLL_CONFIG_CACHE_KEYS[@]}"; do
-        if [[ "$cached_key" == "$key" ]]; then
-            echo $i
+    local key="$1" i=0
+    ROLL_CONFIG_INDEX=-1
+    while [[ $i -lt ${#ROLL_CONFIG_CACHE_KEYS[@]} ]]; do
+        if [[ "${ROLL_CONFIG_CACHE_KEYS[$i]}" == "$key" ]]; then
+            ROLL_CONFIG_INDEX=$i
             return 0
         fi
         i=$((i + 1))
     done
-    echo -1
 }
 
-## Helper function to find schema index
-function findSchemaIndex() {
-    local key="$1"
-    local i=0
-    for schema_key in "${ROLL_CONFIG_SCHEMA_KEYS[@]}"; do
-        if [[ "$schema_key" == "$key" ]]; then
-            echo $i
+## getSchema <key>
+## Sets ROLL_SCHEMA to the key's `type:constraint` schema entry, or to empty for an unknown key.
+## Same reason as findConfigIndex for returning it in a variable.
+function getSchema() {
+    local key="$1" i=0
+    ROLL_SCHEMA=""
+    while [[ $i -lt ${#ROLL_CONFIG_SCHEMA_KEYS[@]} ]]; do
+        if [[ "${ROLL_CONFIG_SCHEMA_KEYS[$i]}" == "$key" ]]; then
+            ROLL_SCHEMA="${ROLL_CONFIG_SCHEMA_VALUES[$i]}"
             return 0
         fi
         i=$((i + 1))
     done
-    echo -1
 }
 
 ## Helper function to check if file is loaded
@@ -189,15 +192,6 @@ function initConfigSchema() {
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_IMAGE_REPOSITORY); ROLL_CONFIG_SCHEMA_VALUES+=("string:ghcr.io/epartment/roll")
 }
 
-## Get schema for a key
-function getSchema() {
-    local key="$1"
-    local index=$(findSchemaIndex "$key")
-    if [[ $index -ge 0 ]]; then
-        echo "${ROLL_CONFIG_SCHEMA_VALUES[$index]}"
-    fi
-}
-
 ## The env name becomes the Docker Compose project name, which only accepts lowercase alphanumerics,
 ## hyphens and underscores, starting with a letter or number. Every caller that accepts an env name
 ## validates it here so the rule cannot drift between commands.
@@ -212,7 +206,8 @@ function isValidEnvName() {
 function validateConfigValue() {
     local key="$1"
     local value="$2"
-    local schema="$(getSchema "$key")"
+    getSchema "$key"
+    local schema="$ROLL_SCHEMA"
     
     if [[ -z "$schema" ]]; then
         # Unknown configuration key - allow but advise. A key roll does not know is a property of
@@ -254,7 +249,8 @@ function validateConfigValue() {
 ## Set default value for configuration if not set
 function setConfigDefault() {
     local key="$1"
-    local schema="$(getSchema "$key")"
+    getSchema "$key"
+    local schema="$ROLL_SCHEMA"
     
     if [[ -z "$schema" ]]; then
         return 0
@@ -263,8 +259,8 @@ function setConfigDefault() {
     local constraint="${schema##*:}"
     
     # Skip if already set or no default available
-    local index=$(findConfigIndex "$key")
-    if [[ $index -ge 0 || "$constraint" == "required" || "$constraint" == "optional" ]]; then
+    findConfigIndex "$key"
+    if [[ $ROLL_CONFIG_INDEX -ge 0 || "$constraint" == "required" || "$constraint" == "optional" ]]; then
         return 0
     fi
     
@@ -321,10 +317,10 @@ function loadConfigFromFile() {
             
             # Store in cache and export if not validation-only
             if [[ "$validate_only" == "false" ]]; then
-                local index=$(findConfigIndex "$key")
-                if [[ $index -ge 0 ]]; then
+                findConfigIndex "$key"
+                if [[ $ROLL_CONFIG_INDEX -ge 0 ]]; then
                     # Update existing
-                    ROLL_CONFIG_CACHE_VALUES[$index]="$value"
+                    ROLL_CONFIG_CACHE_VALUES[$ROLL_CONFIG_INDEX]="$value"
                 else
                     # Add new
                     ROLL_CONFIG_CACHE_KEYS+=("$key")
@@ -431,7 +427,7 @@ function loadRollConfig() {
     esac
     
     # Set system-specific exports
-    export USER_ID="$(id -u)"
+    export USER_ID="${UID}"
     export GROUP_ID="$(id -g)"
     export OSTYPE="${OSTYPE}"
     
@@ -495,10 +491,10 @@ function setConfigValue() {
     local key="$1"
     local value="$2"
     
-    local index=$(findConfigIndex "$key")
-    if [[ $index -ge 0 ]]; then
+    findConfigIndex "$key"
+    if [[ $ROLL_CONFIG_INDEX -ge 0 ]]; then
         # Update existing
-        ROLL_CONFIG_CACHE_VALUES[$index]="$value"
+        ROLL_CONFIG_CACHE_VALUES[$ROLL_CONFIG_INDEX]="$value"
     else
         # Add new
         ROLL_CONFIG_CACHE_KEYS+=("$key")
@@ -624,7 +620,8 @@ function setConfigDerived() {
     local key="$1"
     local value="$2"
 
-    if [[ $(findConfigIndex "$key") -ge 0 ]]; then
+    findConfigIndex "$key"
+    if [[ $ROLL_CONFIG_INDEX -ge 0 ]]; then
         return 0
     fi
 
@@ -659,7 +656,8 @@ function applyEnvTypeDefaults() {
     ## DB_DISTRIBUTION_VERSION is the value the image tag is built from; MYSQL_VERSION and
     ## MARIADB_VERSION are the older per-distribution spellings. Derive from whichever matches the
     ## selected distribution, and only when that one was actually provided.
-    if [[ $(findConfigIndex DB_DISTRIBUTION_VERSION) -lt 0 ]]; then
+    findConfigIndex DB_DISTRIBUTION_VERSION
+    if [[ $ROLL_CONFIG_INDEX -lt 0 ]]; then
         if [[ "${DB_DISTRIBUTION}" == "mysql" ]]; then
             [[ -n "${MYSQL_VERSION}" ]] && setConfigDerived DB_DISTRIBUTION_VERSION "${MYSQL_VERSION}"
         else
@@ -962,9 +960,9 @@ function getConfig() {
     local key="$1"
     local default_value="$2"
     
-    local index=$(findConfigIndex "$key")
-    if [[ $index -ge 0 ]]; then
-        echo "${ROLL_CONFIG_CACHE_VALUES[$index]}"
+    findConfigIndex "$key"
+    if [[ $ROLL_CONFIG_INDEX -ge 0 ]]; then
+        echo "${ROLL_CONFIG_CACHE_VALUES[$ROLL_CONFIG_INDEX]}"
     elif [[ -n "${!key}" ]]; then
         echo "${!key}"
     else

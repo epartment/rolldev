@@ -21,54 +21,58 @@ ROLL_REGISTRY_INITIALIZED=0
 # lazy pass has happened yet for the current registry snapshot.
 ROLL_REGISTRY_METADATA_LOADED=0
 
-# Command search paths with priorities (lower number = higher priority)
-# Note: ROLL_HOME_DIR may not be available when this script is sourced, so we define this dynamically
-ROLL_COMMAND_SEARCH_PATHS=()
+# Search-path tiers; a lower number wins when two directories provide the same command name.
+ROLL_REGISTRY_TIER_PROJECT=1
+ROLL_REGISTRY_TIER_USER=2
+ROLL_REGISTRY_TIER_RECLU=3
+ROLL_REGISTRY_TIER_BUILTIN=4
 
-# Function to get command search paths (called when registry is initialized)
-function getCommandSearchPaths() {
-    local search_paths=(
-        "2:${ROLL_HOME_DIR:-$HOME/.roll}/commands" 
-        "3:${ROLL_HOME_DIR:-$HOME/.roll}/reclu"
-        "4:${ROLL_DIR}/commands"
+# `<tier>:<directory>` entries, filled by resolveCommandSearchPaths
+ROLL_ENV_COMMAND_PATHS=()
+ROLL_GLOBAL_COMMAND_PATHS=()
+
+## Collect the command directories to scan. ROLL_ENV_COMMAND_PATHS holds the project-local and
+## environment-type directories that exist, ROLL_GLOBAL_COMMAND_PATHS the user, RECLU and built-in
+## directories whether or not they exist. The environment-type directories need ROLL_ENV_TYPE, so
+## this runs when the registry is built rather than when this file is sourced.
+function resolveCommandSearchPaths() {
+    ROLL_ENV_COMMAND_PATHS=()
+    ROLL_GLOBAL_COMMAND_PATHS=(
+        "${ROLL_REGISTRY_TIER_USER}:${ROLL_HOME_DIR}/commands"
+        "${ROLL_REGISTRY_TIER_RECLU}:${ROLL_HOME_DIR}/reclu"
+        "${ROLL_REGISTRY_TIER_BUILTIN}:${ROLL_DIR}/commands"
     )
-    printf '%s\n' "${search_paths[@]}"
-}
 
-# Environment-specific command paths (added dynamically if env is available)
-function getEnvCommandPaths() {
-    local env_paths=()
-    
-    # Add project-local commands if ROLL_ENV_PATH is available
     if [[ -n "${ROLL_ENV_PATH}" && -d "${ROLL_ENV_PATH}/.roll/commands" ]]; then
-        env_paths+=("1:${ROLL_ENV_PATH}/.roll/commands")
+        ROLL_ENV_COMMAND_PATHS+=("${ROLL_REGISTRY_TIER_PROJECT}:${ROLL_ENV_PATH}/.roll/commands")
     fi
-    
-    # Add environment-specific commands if ROLL_ENV_TYPE is available
+
     if [[ -n "${ROLL_ENV_TYPE}" ]]; then
-        # Check for commands in ${ROLL_HOME_DIR}/commands/${ROLL_ENV_TYPE} (new structure)
-        [[ -d "${ROLL_HOME_DIR:-$HOME/.roll}/commands/${ROLL_ENV_TYPE}" ]] && env_paths+=("1:${ROLL_HOME_DIR:-$HOME/.roll}/commands/${ROLL_ENV_TYPE}")
-        # Check for commands in ${ROLL_HOME_DIR}/reclu/${ROLL_ENV_TYPE} (legacy structure)
-        [[ -d "${ROLL_HOME_DIR:-$HOME/.roll}/reclu/${ROLL_ENV_TYPE}" ]] && env_paths+=("1:${ROLL_HOME_DIR:-$HOME/.roll}/reclu/${ROLL_ENV_TYPE}")
-        # System environment-specific commands
-        [[ -d "${ROLL_DIR}/commands/${ROLL_ENV_TYPE}" ]] && env_paths+=("2:${ROLL_DIR}/commands/${ROLL_ENV_TYPE}")
+        local dir
+        for dir in "${ROLL_HOME_DIR}/commands/${ROLL_ENV_TYPE}" "${ROLL_HOME_DIR}/reclu/${ROLL_ENV_TYPE}"; do
+            if [[ -d "${dir}" ]]; then
+                ROLL_ENV_COMMAND_PATHS+=("${ROLL_REGISTRY_TIER_PROJECT}:${dir}")
+            fi
+        done
+        if [[ -d "${ROLL_DIR}/commands/${ROLL_ENV_TYPE}" ]]; then
+            ROLL_ENV_COMMAND_PATHS+=("${ROLL_REGISTRY_TIER_USER}:${ROLL_DIR}/commands/${ROLL_ENV_TYPE}")
+        fi
     fi
-    
-    printf '%s\n' "${env_paths[@]}"
 }
 
-## Helper function to find command index in registry
+## findCommandIndex <command>
+## Sets ROLL_REGISTRY_INDEX to the command's position in the registry, or -1. Returns its answer in a
+## variable rather than on stdout, because it runs once for every .cmd file on every dispatch.
 function findCommandIndex() {
-    local command="$1"
-    local i=0
-    for registered_command in "${ROLL_REGISTRY_COMMANDS[@]}"; do
-        if [[ "$registered_command" == "$command" ]]; then
-            echo $i
+    local command="$1" i=0
+    ROLL_REGISTRY_INDEX=-1
+    while [[ $i -lt ${#ROLL_REGISTRY_COMMANDS[@]} ]]; do
+        if [[ "${ROLL_REGISTRY_COMMANDS[$i]}" == "$command" ]]; then
+            ROLL_REGISTRY_INDEX=$i
             return 0
         fi
         i=$((i + 1))
     done
-    echo -1
 }
 
 ## Read the `## @description:` / `## @category:` header a `.help` file may carry in its first 5
@@ -165,7 +169,8 @@ function registerCommand() {
     local priority="$4"
     local source="${5:-global}"
 
-    local existing_index=$(findCommandIndex "$command")
+    findCommandIndex "$command"
+    local existing_index=$ROLL_REGISTRY_INDEX
 
     if [[ $existing_index -ge 0 ]]; then
         # Command already exists, check priority
@@ -195,7 +200,7 @@ function registerCommand() {
 function scanCommandDirectory() {
     local search_entry="$1"
     local priority="${search_entry%%:*}"
-    local directory="${search_entry##*:}"
+    local directory="${search_entry#*:}"
     local source="${2:-global}"
 
     # Skip if directory doesn't exist
@@ -210,7 +215,8 @@ function scanCommandDirectory() {
         # Skip if no .cmd files found (glob didn't match)
         [[ ! -f "$cmd_file" ]] && continue
 
-        command_name="$(basename "$cmd_file" .cmd)"
+        command_name="${cmd_file##*/}"
+        command_name="${command_name%.cmd}"
         help_file="$directory/$command_name.help"
 
         registerCommand "$command_name" "$cmd_file" "$help_file" "$priority" "$source"
@@ -234,15 +240,16 @@ function initializeRegistry() {
     ROLL_REGISTRY_PRIORITIES=()
     ROLL_REGISTRY_METADATA_LOADED=0
 
-    # Scan environment-specific directories first (highest priority)
-    while IFS= read -r env_path; do
-        [[ -n "$env_path" ]] && scanCommandDirectory "$env_path" "environment"
-    done < <(getEnvCommandPaths)
-    
-    # Scan global command directories using dynamic search paths
-    while IFS= read -r search_path; do
-        [[ -n "$search_path" ]] && scanCommandDirectory "$search_path" "global"
-    done < <(getCommandSearchPaths)
+    resolveCommandSearchPaths
+
+    # Environment-specific directories first: they hold the highest-priority tiers
+    local search_path
+    for search_path in "${ROLL_ENV_COMMAND_PATHS[@]}"; do
+        scanCommandDirectory "$search_path" "environment"
+    done
+    for search_path in "${ROLL_GLOBAL_COMMAND_PATHS[@]}"; do
+        scanCommandDirectory "$search_path" "global"
+    done
     
     ROLL_REGISTRY_INITIALIZED=1
 }
@@ -252,7 +259,8 @@ function getCommandInfo() {
     local command="$1"
     local info_type="$2"
     
-    local index=$(findCommandIndex "$command")
+    findCommandIndex "$command"
+    local index=$ROLL_REGISTRY_INDEX
     [[ $index -eq -1 ]] && return 1
     
     case "$info_type" in
@@ -284,9 +292,8 @@ function getCommandInfo() {
 
 ## Check if command exists in registry
 function isCommandRegistered() {
-    local command="$1"
-    local index=$(findCommandIndex "$command")
-    [[ $index -ge 0 ]]
+    findCommandIndex "$1"
+    [[ $ROLL_REGISTRY_INDEX -ge 0 ]]
 }
 
 ## List all registered commands
@@ -439,40 +446,37 @@ function showRegistryStats() {
     done
 }
 
+## Print one `<tier>:<directory>` search path, marked by whether the directory exists.
+function printCommandSearchPath() {
+    local priority="${1%%:*}"
+    local directory="${1#*:}"
+    local mark="❌"
+    [[ -d "$directory" ]] && mark="✅"
+    echo "  ${mark} Priority $priority: $directory"
+}
+
 ## Display command search paths
 function showRegistryPaths() {
+    resolveCommandSearchPaths
+
     echo "Command Search Paths (by priority):"
     echo ""
     
     # Show environment-specific paths first
-    local env_paths
-    env_paths=($(getEnvCommandPaths))
-    if [[ ${#env_paths[@]} -gt 0 ]]; then
+    local search_path
+    if [[ ${#ROLL_ENV_COMMAND_PATHS[@]} -gt 0 ]]; then
         echo "Environment-Specific Paths (${ROLL_ENV_TYPE:-unknown}):"
-        local env_path
-        for env_path in "${env_paths[@]}"; do
-            local priority="${env_path%%:*}"
-            local directory="${env_path##*:}"
-            if [[ -d "$directory" ]]; then
-                echo "  ✅ Priority $priority: $directory"
-            else
-                echo "  ❌ Priority $priority: $directory"
-            fi
+        for search_path in "${ROLL_ENV_COMMAND_PATHS[@]}"; do
+            printCommandSearchPath "$search_path"
         done
         echo ""
     fi
     
     # Show global command paths
     echo "Global Command Paths:"
-    while IFS= read -r search_path; do
-        local priority="${search_path%%:*}"
-        local directory="${search_path##*:}"
-        if [[ -d "$directory" ]]; then
-            echo "  ✅ Priority $priority: $directory"
-        else
-            echo "  ❌ Priority $priority: $directory"
-        fi
-    done < <(getCommandSearchPaths)
+    for search_path in "${ROLL_GLOBAL_COMMAND_PATHS[@]}"; do
+        printCommandSearchPath "$search_path"
+    done
 }
 
 ## Export command list for external tools
