@@ -6,11 +6,10 @@ loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
 assertDockerRunning
 
 if [[ "${ROLL_ENV_TYPE}" != "magento2" ]]; then
-    warning "This command is only available for Magento 2 projects" && exit 1
+    fatal "This command is only available for Magento 2 projects"
 fi
 
-ROLL_ENV_SHELL_CONTAINER=${ROLL_ENV_SHELL_CONTAINER:-php-fpm}
-FPM_CONTAINER=$(roll env ps -q "${ROLL_ENV_SHELL_CONTAINER}")
+FPM_CONTAINER=$("${ROLL_DIR}/bin/roll" env ps -q "${ROLL_ENV_SHELL_CONTAINER}")
 if [[ ! ${FPM_CONTAINER} ]]; then
     fatal "Your project is not running. Please use \`roll start\` to start your project."
 fi
@@ -19,9 +18,11 @@ fi
 ## running the command from any directory but the project root reports no themes at all
 THEME_ROOT="${ROLL_ENV_PATH}/app/design/frontend"
 
+## a theme is Vendor/name, so its package.json and Gulpfile.js sit three levels down; bounding both
+## searches keeps dependencies under node_modules from being listed as themes
 INSTALL_THEMES=($(find "${THEME_ROOT}" -maxdepth 3 -name 'package.json' 2>/dev/null \
     | sed -e 's#/package\.json$##' -e "s#^${THEME_ROOT}/##"))
-AVAILABLE_THEMES=($(find "${THEME_ROOT}" -name 'Gulpfile.js' 2>/dev/null \
+AVAILABLE_THEMES=($(find "${THEME_ROOT}" -maxdepth 3 -name 'Gulpfile.js' 2>/dev/null \
     | sed -e 's#/Gulpfile\.js$##' -e "s#^${THEME_ROOT}/##"))
 
 NODE_PACKAGE_MANAGER=${ROLL_NODE_PACKAGE_MANAGER:-yarn}
@@ -45,31 +46,47 @@ function usesYarnBuild() {
     return 1
 }
 
-function installTheme() {
-    THEME_DIR="/var/www/html/app/design/frontend/${SELECTED_THEME}"
+## The theme sources as the container sees them; THEME_ROOT is the same tree on the host
+THEME_CONTAINER_ROOT="/var/www/html/app/design/frontend"
 
-    "${ROLL_DIR}/bin/roll" env exec -T -u www-data --workdir "${THEME_DIR}" "${ROLL_ENV_SHELL_CONTAINER}" "${NODE_PACKAGE_MANAGER}" install
+## runInTheme <theme> <interactive: 1|0> <command>...
+## Run a command as www-data in the theme's directory inside the shell container. Without a TTY
+## (-T) unless the command is a long-running one the user watches, such as a watch build.
+function runInTheme() {
+    local theme="$1" interactive="$2"
+    shift 2
+    local flags=(-u www-data --workdir "${THEME_CONTAINER_ROOT}/${theme}")
+
+    [[ "${interactive}" == "1" ]] || flags=(-T "${flags[@]}")
+
+    "${ROLL_DIR}/bin/roll" env exec "${flags[@]}" "${ROLL_ENV_SHELL_CONTAINER}" "$@"
+}
+
+function installTheme() {
+    local theme="$1"
+
+    runInTheme "${theme}" 0 "${NODE_PACKAGE_MANAGER}" install
     info "Rebuilding node-sass package..."
-    "${ROLL_DIR}/bin/roll" env exec -T -u www-data --workdir "${THEME_DIR}" "${ROLL_ENV_SHELL_CONTAINER}" npm rebuild node-sass
+    runInTheme "${theme}" 0 npm rebuild node-sass
 }
 
 function buildTheme() {
-    THEME_DIR="/var/www/html/app/design/frontend/${SELECTED_THEME}"
+    local theme="$1"
 
-    if usesYarnBuild "${SELECTED_THEME}"; then
-        "${ROLL_DIR}/bin/roll" env exec -T -u www-data --workdir "${THEME_DIR}" "${ROLL_ENV_SHELL_CONTAINER}" yarn run dev
+    if usesYarnBuild "${theme}"; then
+        runInTheme "${theme}" 0 yarn run dev
     else
-        "${ROLL_DIR}/bin/roll" env exec -T -u www-data --workdir "${THEME_DIR}" "${ROLL_ENV_SHELL_CONTAINER}" gulp build
+        runInTheme "${theme}" 0 gulp build
     fi
 }
 
 function watchTheme() {
-    THEME_DIR="/var/www/html/app/design/frontend/${SELECTED_THEME}"
+    local theme="$1"
 
-    if usesYarnBuild "${SELECTED_THEME}"; then
-        "${ROLL_DIR}/bin/roll" env exec -u www-data --workdir "${THEME_DIR}" "${ROLL_ENV_SHELL_CONTAINER}" yarn run watch
+    if usesYarnBuild "${theme}"; then
+        runInTheme "${theme}" 1 yarn run watch
     else
-        "${ROLL_DIR}/bin/roll" env exec -u www-data --workdir "${THEME_DIR}" "${ROLL_ENV_SHELL_CONTAINER}" gulp watch
+        runInTheme "${theme}" 1 gulp watch
     fi
 }
 
@@ -84,13 +101,11 @@ function buildAll() {
     fi
 
     for theme_dir in "${INSTALL_THEMES[@]}"; do
-        SELECTED_THEME="${theme_dir}"
-        installTheme
+        installTheme "${theme_dir}"
     done
 
     for theme_dir in "${AVAILABLE_THEMES[@]}"; do
-        SELECTED_THEME="${theme_dir}"
-        buildTheme
+        buildTheme "${theme_dir}"
     done
 
     return 0
@@ -130,8 +145,8 @@ if [[ "${ACTION}" != "build" && "${ACTION}" != "watch" ]]; then
     fatal "Unknown action '${ACTION}'; expected 'build' or 'watch'."
 fi
 
-buildTheme
+buildTheme "${SELECTED_THEME}"
 
 if [[ "${ACTION}" == "watch" ]]; then
-    watchTheme
+    watchTheme "${SELECTED_THEME}"
 fi
