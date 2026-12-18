@@ -124,9 +124,12 @@ So a script never hangs, and the fix is always in the error. The non-interactive
 |---|---|
 | `roll env-init` name and type | `roll env-init <name> <type>` |
 | `roll env-init` overwrite confirmation | `ROLL_ENV_INIT_FORCE=1` |
-| `roll backup` encryption password | `--encrypt=<password>` |
-| `roll restore` decryption password | `--decrypt=<password>` |
-| `roll duplicate` encryption password | `--encrypt=<password>` |
+| `roll backup` encryption password | `ROLL_BACKUP_PASSPHRASE=<password>` in the environment, with `--encrypt` |
+| `roll restore` decryption password | `ROLL_BACKUP_PASSPHRASE=<password>` in the environment |
+| `roll duplicate` encryption password | `ROLL_BACKUP_PASSPHRASE=<password>` in the environment, with `--encrypt` |
+
+`--encrypt=<password>` and `--decrypt=<password>` still work, but they put the passphrase in the
+process list and the shell history.
 
 `gum` is only needed for the interactive path. A fully flag-driven run works without it installed.
 

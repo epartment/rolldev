@@ -9,6 +9,166 @@ range. Versions before 0.3.0 predate the GitHub releases and are reconstructed f
 Merge commits, automated `Tagged <version>` commits and version bumps are omitted, as are bullets
 that only restate the release note above them.
 
+## Unreleased
+
+Fixes README findings M13 and M14 and the 2026-12-18 code review (`CODE_REVIEW.md`; finding #5 did
+not reproduce), plus the defects found while fixing them.
+
+### Security
+
+- **The local root CA can only issue certificates for `.test`.** `roll install` creates the CA with a
+  critical name constraint (`.test`, plus `ROLL_SERVICE_DOMAIN` when it lies outside `.test`, every
+  IP address excluded) and keeps its private key at mode 0600 in a 0700 directory, repairing older
+  installs on every run. Before, the CA was trusted system-wide for any domain and its key was left
+  to the umask, so whoever obtained the key could intercept any HTTPS site on that machine.
+  (Code review #2)
+- **Existing installs are migrated on the first interactive `roll svc` after the upgrade.** roll
+  explains the change, asks for `sudo`, replaces the CA in the system trust store (macOS keychain,
+  Debian/Ubuntu, Fedora), re-signs every certificate in `~/.roll/ssl/certs` with the same hostnames
+  and keys, and restarts Traefik. On failure or Ctrl-C the old CA and certificates are restored.
+  Without a terminal (CI, build servers) roll only warns and offers the migration again later;
+  `roll install --regenerate-ca` runs it explicitly. Restart browsers and running environments
+  afterwards. An older RollDev CA from an earlier install stays trusted (README M17).
+- **Backup passphrases stay off command lines.** gpg reads the passphrase from a file descriptor, and
+  `--encrypt`/`--decrypt` take it from the new `ROLL_BACKUP_PASSPHRASE` environment variable (read
+  from the environment only, never from `.env.roll`) or a prompt; `roll duplicate` hands it to its
+  nested backup and restore the same way. `--encrypt=<pw>` and `--decrypt=<pw>` keep working but
+  expose the passphrase in the process list and shell history. (Code review #8)
+- **`roll db`, `roll mydumper` and `roll myloader` no longer put the database password on a command
+  line**, and no longer `eval` the database container's environment on the host. The values are
+  read as data and the password reaches the client through `MYSQL_PWD`, so it does not show in `ps`,
+  and a password or database name containing a quote works. The same `eval` is gone from
+  `roll tableplus` and `roll browsersync`. (Code review #16)
+
+### Changed
+
+- **`roll` starts in about 50 ms instead of 0.6 to 0.9 s.** The configuration loader and the command
+  registry no longer fork a subshell for every lookup, `bin/roll` reads only `ROLL_ENV_TYPE` before
+  dispatch instead of loading the whole configuration twice, and the registry is built once. Measured
+  on macOS under `/bin/bash` in a `magento2` project: `roll version` 622 → 49 ms,
+  `roll has-command clinotty` 889 → 47 ms, `roll config show` 943 → 143 ms. (README M13)
+- **Container commands start no second `roll`.** `roll cli`, `clinotty`, `root`, `shell`, `debug`,
+  `composer`, `magento`, `db`, `redis`, the copy commands and the other wrappers find the service's
+  container by its Compose labels and run `docker exec` on it, keeping the user, working directory,
+  exit status and "service is not running" error. About 1 s per call instead of 2 to 4.5 s: `db
+  connect` 4.3 → 1.15 s, `redis ping` 3.2 → 1.1 s. A TTY is allocated only when stdin and stdout are
+  both terminals, so `echo … | roll cli <cmd>` now works instead of failing with "cannot attach
+  stdin to a TTY-enabled container". (README M13, code review #10)
+- **Docker is checked only by commands that use it, and only once.** `version`, `config`, `registry`,
+  `env-init` and `has-command` no longer need a `docker` CLI. A nested `roll` inherits the result
+  instead of running `docker compose version` and `docker system info` again.
+- **`roll sync` and `roll env up` on macOS need Mutagen 0.15.0 or later**, and install and upgrade it
+  from the `mutagen-io/mutagen` tap.
+- **`roll status`, `roll env describe` and `roll env doctor` read container state in one Docker call
+  each.** `roll status` takes 1.3 s instead of 2.0 s and matches the `roll` network exactly instead of
+  text-parsing `docker/docker-compose.yml`.
+- **`roll config fix-pins` writes through the same code as `roll config set`.** It replaces a
+  commented pin the environment template shipped instead of appending a second line for the key, and
+  takes one backup and names it.
+- **More `.env.roll` keys are recognised:** `ROLL_ENV_DEBUG_CONTAINER` (default `php-debug`),
+  `ROLL_ENV_DEBUG_COMMAND` (`bash`), `ROLL_ENV_DEBUG_HOST`, `ROLL_XDEBUG` (`0`),
+  `ROLL_EXTRA_PHP_EXT`, and the per-call switches `USE_SHELL`, `ROLL_TAG_CACHE_TTL` and
+  `ROLL_ENV_INIT_FORCE`. Setting one no longer prints "Unknown configuration key". The debug
+  container and command now come from the project configuration even when a value is passed in the
+  environment, as `ROLL_ENV_SHELL_COMMAND` already did.
+- **`roll svc` resolves `ROLL_SERVICE_DOMAIN` once** and rejects an invalid value; Traefik's default
+  rule follows it instead of a hard-coded `roll.test`. The corrected dnsmasq config comments make the
+  next `roll svc up` recreate the dnsmasq container once.
+- **`roll sign-certificate` warns for hostnames outside `.test` and `ROLL_SERVICE_DOMAIN`,** which
+  browsers now reject, and creates keys readable by the owner only.
+- **Backup compression and decompression run on the host**, so `xz` or `lz4` must be installed there
+  for those formats; a missing tool is reported before anything is stopped. The helper image is
+  pinned to `ubuntu:24.04`.
+- **`roll backup` gains `-v/--verbose`, `--output-id` is documented, and `--force` and `--dry-run`,
+  which it never accepted, are gone from its help.**
+- **`roll magepack` runs `magepack bundle` as intended** (it passed the two words as one) and passes
+  any arguments on as a magepack subcommand, for example `roll magepack generate …`. Before, any
+  argument printed debug lines and exited 1. *Not run against a magepack service.*
+- **`roll magento2-init` progress uses the standard `INFO`/`ERROR` messages** and counts `[1/13]` to
+  `[13/13]`. The generated `.env.roll` and the commands run in the containers are unchanged for 2.4.6
+  to 2.4.9.
+- **Help text matches the commands.** `roll registry --help` is assembled like every other help file
+  and documents `--format`; `magepack`, `add-php-ext`, `browsersync freeport`, `vnc`, `env-init`,
+  `start`/`stop`/`restart`, `version` and `magento2-init` no longer describe options, versions or
+  behaviour the commands do not have. The composer, node, npm, magento and wp help show a one-line
+  hint instead of failing when there is no project or the environment is stopped.
+- **Release workflows are stricter.** `tag-release.yml` quotes the version and commits only the
+  `version` file; `push-release-to-brew.yml` runs `apt-get update` and fails on a failed download;
+  `shellcheck.yml` uses `actions/checkout@v4`.
+- **Shell sources share one formatting**: `function name() {` declarations and `##` comments.
+
+### Fixed
+
+- **`roll env up` on macOS no longer rebuilds a working Mutagen sync.** The connected check matched
+  Mutagen's pre-0.18 wording, so every `up` and `start` terminated the session and waited for a full
+  rescan. It now reads the session through `mutagen sync list --template` and rebuilds only a
+  missing, disconnected or stale session; a paused one is resumed. A warm `roll env up` on a
+  `magento2` project went from 13.4 s to 1.7 s. (README M14)
+- **A second configuration load in one process no longer replaces pinned versions with the legacy
+  defaults.** `roll env --help` (and the same for `db`, `redis` and `copytocontainer`) printed an
+  advisory recommending older versions than the project pins. A repeat load of the same project is
+  now a no-op, and a deliberate reload, such as after a restore rewrote `.env.roll`, resets the
+  loader first. (Code review #3)
+- **A sub-stack's symlinked `.env.roll` resolves from the link's directory.** From two levels below a
+  sub-stack, roll found the sub-stack instead of the parent project. (Code review #4)
+- **`roll restore --force` no longer empties a volume when the restore fails.** An existing volume is
+  restored into a temporary volume and replaced only once its archive has been extracted in full,
+  an encrypted backup's passphrase is checked before the environment is stopped, and gpg,
+  decompressor and tar errors are shown. A restore needs room for a second copy of the largest
+  volume while it runs. (Code review #1)
+- **`--compression=xz` and `--compression=lz4` work.** The helper container has neither tool, so every
+  volume failed while the backup still reported success. (Code review #7)
+- **A volume that fails to back up stops the backup**, which removes the incomplete backup and exits 1
+  instead of writing an archive with empty volume files.
+- **`roll restore <id>` restores that backup, and `roll restore-full <archive> <dir>` works.** The id
+  was ignored and the latest backup restored; the documented `restore-full` form always printed its
+  usage error. An unknown id prints "Backup not found". (Code review #13)
+- **`.roll/roll-env.yml` is restored to `.roll/`** instead of the project root; older backups are
+  mapped the same way.
+- **Restore no longer signs a certificate literally named `*.<domain>`**, and signs `<domain>` only
+  when its certificate is missing, expires within 30 days or was signed by another CA, so a restore
+  no longer restarts Traefik every time. (Code review #15)
+- **`roll duplicate` keeps every store's own host.** It replaces the source domain inside each
+  `web/%url%` value in every scope (and in `app/etc/env.php`, Magento 1 and WordPress likewise)
+  instead of setting every base URL to one value, and waits for the copy's database instead of
+  sleeping a fixed 5 seconds. (Code review #9)
+- **`roll duplicate` rejects an invalid name before copying anything**, with the same rule as
+  `ROLL_ENV_NAME`. (Code review #6)
+- **`roll duplicate` without rsync no longer copies the parent directory**; it falls back to tar with
+  the same exclusions. (Code review #14)
+- **`roll env up` for the `local` type exits 0 on macOS.** The SSH-agent socket fix-up targeted a
+  php-fpm container the type does not have. (Code review #12)
+- **`roll copytocontainer` no longer fails after the copy outside `magento2`**: it runs `fixowns` and
+  `fixperms` only where those commands exist.
+- **`roll magento2-init <name> --help` shows the help** instead of creating the project, and its
+  summary names the OpenSearch URL for 2.4.8 and later.
+- **Image tag lists expire again.** The cached registry tag lists are refreshed after
+  `ROLL_TAG_CACHE_TTL` minutes (60 by default).
+- **`roll composer --notty` works**; the option was passed on to Composer, which rejected it.
+- **Linux projects pass an empty Xdebug connect-back host to nginx** instead of the two-character
+  string `''`.
+- **`bin/roll` matches only a literal `../` when it resolves its own symlink**, so an install path
+  whose top directory has a one-letter name resolves.
+- **Smaller fixes:** `roll config validate` shows the conflicts it reports; `roll config` with no
+  sub-command no longer starts a second `roll` from `PATH`; `isOnline` probes the registry
+  `ROLL_IMAGE_REPOSITORY` points at; `roll registry` prints filters literally; `roll env doctor`
+  checks the browsersync ports on php-fpm; `roll env describe` lists dragonfly, mongodb, elasticvue,
+  selenium and allure; `roll vnc` rejects a non-numeric index; `roll theme` ignores `node_modules`;
+  `roll setup-grunt` works from any subdirectory and on Linux ARM; `roll fixowns` and
+  `roll fixperms` treat dash-leading paths as paths; Laravel no longer mounts `ssl/certs` twice.
+
+### Added
+
+- **Docker-free smoke checks for the configuration loader**: pins survive a second load, a reset
+  reload picks up a rewritten `.env.roll`, a version set only in the global file counts as unpinned,
+  the `magento2` type defaults never override an explicit `0`, and a relative `.env.roll` symlink
+  resolves from its directory. (Code review #11)
+- **An opt-in backup/restore round trip in CI** (`.github/workflows/backup-roundtrip.yml`,
+  `.github/scripts/backup-roundtrip.sh`): every compression format, an encrypted backup with a wrong
+  and a right passphrase, and a restore into removed volumes, against a throwaway environment. Runs
+  on demand and for pull requests that touch the backup commands. (Code review #11)
+- **`roll install --regenerate-ca`**, see Security.
+
 ## [0.8.7](https://github.com/epartment/rolldev/releases/tag/0.8.7) — 2026-11-10
 
 ### Added
