@@ -21,6 +21,11 @@ ROLL_GLOBAL_CONFIG_KEYS=()
 ROLL_GLOBAL_CONFIG_VALUES=()
 ROLL_PROJECT_CONFIG_KEYS=()
 
+# The project directory whose configuration is loaded, empty until a load has succeeded, and the
+# variables postProcessConfig exported itself. resetRollConfig uses both to undo a load.
+ROLL_CONFIG_LOADED_PATH=""
+ROLL_CONFIG_DERIVED_KEYS=()
+
 ## Helper function to find index of key in array
 function findConfigIndex() {
     local key="$1"
@@ -368,14 +373,18 @@ function loadRollConfig() {
     fi
     
     local config_file="$config_path/.env.roll"
-    
+
+    # A repeat load of the same project is a no-op. Loading it again would find every file already
+    # read, so the record of what the project pins would stay empty and the version-pin fallbacks
+    # would overwrite the pinned versions. A caller that rewrote .env.roll calls resetRollConfig first.
+    if [[ -n "${ROLL_CONFIG_LOADED_PATH}" && "${ROLL_CONFIG_LOADED_PATH}" == "$config_path" ]]; then
+        return 0
+    fi
+    resetRollConfig
+
     # Initialize schema if not done
     initConfigSchema
-    
-    ROLL_GLOBAL_CONFIG_KEYS=()
-    ROLL_GLOBAL_CONFIG_VALUES=()
-    ROLL_PROJECT_CONFIG_KEYS=()
-    
+
     # Load global configuration first from ROLL_HOME_DIR
     local global_config_loaded=0
     
@@ -447,8 +456,38 @@ function loadRollConfig() {
     
     # Derived values last, once every input has its final value
     postProcessConfig
-    
+
+    ROLL_CONFIG_LOADED_PATH="$config_path"
     return 0
+}
+
+## resetRollConfig
+##
+## Forget the loaded configuration, so that the next loadRollConfig reads every file again. Call it
+## before a deliberate reload, for example after a command rewrote .env.roll; without it a repeat
+## load of the same project is a no-op. Every variable the loader exported is unset as well, so a
+## key the reloaded files no longer set does not keep the value of the earlier load.
+function resetRollConfig() {
+    local i=0
+    while [[ $i -lt ${#ROLL_CONFIG_CACHE_KEYS[@]} ]]; do
+        unset "${ROLL_CONFIG_CACHE_KEYS[$i]}"
+        i=$((i + 1))
+    done
+    i=0
+    while [[ $i -lt ${#ROLL_CONFIG_DERIVED_KEYS[@]} ]]; do
+        unset "${ROLL_CONFIG_DERIVED_KEYS[$i]}"
+        i=$((i + 1))
+    done
+
+    ROLL_CONFIG_CACHE_KEYS=()
+    ROLL_CONFIG_CACHE_VALUES=()
+    ROLL_CONFIG_LOADED_FILES=()
+    ROLL_GLOBAL_CONFIG_KEYS=()
+    ROLL_GLOBAL_CONFIG_VALUES=()
+    ROLL_PROJECT_CONFIG_KEYS=()
+    ROLL_CONFIG_DERIVED_KEYS=()
+    ROLL_MISSING_PINS=()
+    ROLL_CONFIG_LOADED_PATH=""
 }
 
 ## Set configuration value
@@ -815,76 +854,93 @@ function applyVersionPinFallbacks() {
     return 0
 }
 
+## Export a value postProcessConfig derived, and record it so resetRollConfig can unset it again.
+function exportDerived() {
+    export "$1"="$2"
+    ROLL_CONFIG_DERIVED_KEYS+=("$1")
+}
+
 ## Post-process configuration after loading
 function postProcessConfig() {
+    local nginx_template=""
+
     # Set PHP variant based on environment type
     if [[ "${ROLL_ENV_TYPE}" =~ ^magento ]] || [[ "${ROLL_ENV_TYPE}" =~ ^wordpress ]]; then
-        export ROLL_SVC_PHP_VARIANT="-${ROLL_ENV_TYPE}"
+        exportDerived ROLL_SVC_PHP_VARIANT "-${ROLL_ENV_TYPE}"
     fi
-    
+
     # Set Node.js variant
     if [[ "${NODE_VERSION}" != "0" ]]; then
-        export ROLL_SVC_PHP_NODE="-node${NODE_VERSION}"
+        exportDerived ROLL_SVC_PHP_NODE "-node${NODE_VERSION}"
     fi
-    
+
     # XDebug version configuration
     if [[ "${PHP_XDEBUG_3}" == "1" ]]; then
-        export XDEBUG_VERSION="xdebug3"
+        exportDerived XDEBUG_VERSION "xdebug3"
     else
-        export XDEBUG_VERSION="debug"
+        exportDerived XDEBUG_VERSION "debug"
     fi
-    
+
     # WSL XDebug host configuration
     if [[ "${ROLL_ENV_SUBT}" == "wsl" && -z "${XDEBUG_CONNECT_BACK_HOST}" ]]; then
-        export XDEBUG_CONNECT_BACK_HOST="host.docker.internal"
+        exportDerived XDEBUG_CONNECT_BACK_HOST "host.docker.internal"
     fi
-    
-    # Linux SSH auth sock path
-    if [[ "${ROLL_ENV_SUBT}" == "linux" && "$(id -u)" == "1000" ]]; then
-        export SSH_AUTH_SOCK_PATH_ENV="/run/host-services/ssh-auth.sock"
+
+    # On Linux the host agent socket is mounted at /run/host-services/ssh-auth.sock
+    # (php-fpm.linux.yml). The php-fpm entrypoint gives www-data the host uid, and when SSH_AUTH_SOCK
+    # points anywhere else it starts a socat proxy there, owned by www-data. A host uid of 1000 can
+    # use the mounted socket directly; every other uid, and WSL, goes through the proxy at the
+    # fragment's default, /tmp/ssh-auth.sock.
+    if [[ "${ROLL_ENV_SUBT}" == "linux" && "${USER_ID}" == "1000" ]]; then
+        exportDerived SSH_AUTH_SOCK_PATH_ENV "/run/host-services/ssh-auth.sock"
     fi
-    
+
     # Bash history and SSH directories. Always exported, even when empty: the compose fragments
     # interpolate it unconditionally, and an unset variable makes docker compose warn.
     if [[ "${ROLL_ENV_TYPE}" != "local" ]]; then
-        export CHOWN_DIR_LIST="/bash_history /home/www-data/.ssh ${ROLL_CHOWN_DIR_LIST:-}"
+        exportDerived CHOWN_DIR_LIST "/bash_history /home/www-data/.ssh ${ROLL_CHOWN_DIR_LIST:-}"
     else
-        export CHOWN_DIR_LIST=""
+        exportDerived CHOWN_DIR_LIST ""
     fi
-    
+
     # Magento 1 specific configuration
     if [[ "${ROLL_ENV_TYPE}" == "magento1" ]]; then
         if [[ -f "${ROLL_ENV_PATH}/.modman/.basedir" ]]; then
-            export NGINX_PUBLIC="/$(cat "${ROLL_ENV_PATH}/.modman/.basedir")"
+            exportDerived NGINX_PUBLIC "/$(cat "${ROLL_ENV_PATH}/.modman/.basedir")"
         fi
-        
+
         if [[ "${ROLL_MAGENTO_STATIC_CACHING}" == "1" ]]; then
-            export NGINX_TEMPLATE="${NGINX_TEMPLATE:-magento1.conf}"
+            nginx_template="magento1.conf"
         else
-            export NGINX_TEMPLATE="${NGINX_TEMPLATE:-magento1-dev.conf}"
+            nginx_template="magento1-dev.conf"
         fi
     fi
-    
+
     # Magento 2 specific configuration
     if [[ "${ROLL_ENV_TYPE}" == "magento2" ]]; then
         if [[ "${ROLL_MAGENTO_STATIC_CACHING}" == "1" ]]; then
             if [[ "${ROLL_ADMIN_AUTOLOGIN}" == "1" ]]; then
-                export NGINX_TEMPLATE="${NGINX_TEMPLATE:-magento2-autologin.conf}"
+                nginx_template="magento2-autologin.conf"
             else
-                export NGINX_TEMPLATE="${NGINX_TEMPLATE:-magento2.conf}"
+                nginx_template="magento2.conf"
             fi
         else
             if [[ "${ROLL_ADMIN_AUTOLOGIN}" == "1" ]]; then
-                export NGINX_TEMPLATE="${NGINX_TEMPLATE:-magento2-dev-autologin.conf}"
+                nginx_template="magento2-dev-autologin.conf"
             else
-                export NGINX_TEMPLATE="${NGINX_TEMPLATE:-magento2-dev.conf}"
+                nginx_template="magento2-dev.conf"
             fi
         fi
     fi
-    # env.cmd used to export these unconditionally; the compose fragments still interpolate them
-    # for every environment type, so keep them defined even when nothing derived a value.
-    export NGINX_TEMPLATE="${NGINX_TEMPLATE:-}"
-    export NGINX_PUBLIC="${NGINX_PUBLIC:-}"
+
+    # A template the project or the caller set wins. The compose fragments interpolate both for
+    # every environment type, so they stay defined even when nothing derived a value.
+    if [[ -z "${NGINX_TEMPLATE:-}" ]]; then
+        exportDerived NGINX_TEMPLATE "${nginx_template}"
+    fi
+    if [[ -z "${NGINX_PUBLIC:-}" ]]; then
+        exportDerived NGINX_PUBLIC ""
+    fi
 }
 
 ## Validate configuration file without loading
