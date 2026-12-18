@@ -1,3 +1,6 @@
+## Dragonfly runs as the `redis` service, like Valkey: `roll redis` and every existing
+## app/etc/env.php reach it at `redis:6379`. ROLL_REDIS, ROLL_DRAGONFLY and ROLL_VALKEY are mutually
+## exclusive for the same reason (env.cmd refuses to start with more than one on).
 services:
   redis:
     hostname: "${ROLL_ENV_NAME}-dragonfly"

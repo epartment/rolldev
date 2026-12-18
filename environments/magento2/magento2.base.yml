@@ -14,6 +14,7 @@ services:
           (HostRegexp(`^.+\.${TRAEFIK_DOMAIN}$$`) || Host(`${TRAEFIK_DOMAIN}`))
             && (Path(`/livereload.js`) || Path(`/livereload`))
       - traefik.http.routers.${ROLL_ENV_NAME}-livereload.service=${ROLL_ENV_NAME}-livereload
+      # 35729 is the port the LiveReload server started by `grunt watch` listens on inside php-fpm
       - traefik.http.services.${ROLL_ENV_NAME}-livereload.loadbalancer.server.port=35729
       - traefik.docker.network=${ROLL_ENV_NAME}_default
     environment:
