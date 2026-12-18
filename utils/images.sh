@@ -214,9 +214,10 @@ function registryTagCacheFile() {
 ## `find -mmin` is the one file-age test that behaves identically on BSD and GNU find
 function registryCacheIsFresh() {
     local cache_file="$1"
+    local ttl="${ROLL_TAG_CACHE_TTL:-60}"
 
-    [[ -s "${cache_file}" ]] && [[ "${ROLL_TAG_CACHE_TTL}" != "0" ]] \
-        && [[ -z "$(find "${cache_file}" -mmin +"${ROLL_TAG_CACHE_TTL}" 2>/dev/null)" ]]
+    [[ -s "${cache_file}" ]] && [[ "${ttl}" != "0" ]] \
+        && [[ -z "$(find "${cache_file}" -mmin +"${ttl}" 2>/dev/null)" ]]
 }
 
 ## registryPullToken <www-authenticate header> <default scope>

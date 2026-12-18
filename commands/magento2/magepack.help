@@ -5,9 +5,11 @@
 
 ROLL_USAGE=$(cat <<EOF
 \033[33mUsage:\033[0m
-  magepack
+  magepack [subcommand [options]]
 
-  Runs \033[32mmagepack bundle\033[0m in the project magepack container. Takes no arguments.
+  Runs magepack in the project magepack container. Without arguments it runs
+  \033[32mmagepack bundle\033[0m; otherwise the arguments are passed to magepack as they are,
+  for example \033[32mroll magepack generate --cms-url=https://app.example.test/\033[0m.
 
 \033[33mOptions:\033[0m
   -h, --help        Display this help menu
