@@ -715,8 +715,13 @@ EOL
 }
 
 ## Print the final summary shown after a successful run
-## Requires: USED_FALLBACK
+## Requires: USED_FALLBACK, OPENSEARCH_VERSION
 function m2initPrintSummary() {
+    local search_label="Elasticsearch" search_host="elasticsearch"
+    if [[ -n "${OPENSEARCH_VERSION}" ]]; then
+        search_label="OpenSearch"
+        search_host="opensearch"
+    fi
     local lines=(
         "Magento 2 project '${PROJECT_NAME}' has been successfully created!"
         ""
@@ -724,7 +729,7 @@ function m2initPrintSummary() {
         "   Frontend: https://app.${PROJECT_NAME}.test/"
         "   Admin:    https://app.${PROJECT_NAME}.test/${M2INIT_ADMIN_FRONTNAME}/"
         "   RabbitMQ: https://rabbitmq.${PROJECT_NAME}.test/"
-        "   Elasticsearch: https://elasticsearch.${PROJECT_NAME}.test/"
+        "   ${search_label}: https://${search_host}.${PROJECT_NAME}.test/"
         ""
         "Project Location:"
         "   ${TARGET_DIR}"

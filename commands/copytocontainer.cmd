@@ -8,6 +8,17 @@ source "${ROLL_DIR}/utils/container.sh"
 ## allow return codes from sub-processes (docker cp, etc.) to bubble up normally
 trap '' ERR
 
+## fixowns and fixperms exist only in the environment types that ship them (magento2); elsewhere
+## the copied files keep the ownership docker cp gave them
+function fixCopiedOwnership() {
+  if "${ROLL_DIR}/bin/roll" has-command fixowns; then
+    "${ROLL_DIR}/bin/roll" fixowns "$@"
+  fi
+  if "${ROLL_DIR}/bin/roll" has-command fixperms; then
+    "${ROLL_DIR}/bin/roll" fixperms "$@"
+  fi
+}
+
 ## Flags are matched on "$1" before the ROLL_PARAMS check below: this command is on
 ## ROLL_CMD_ANYARGS, so roll's parser leaves a leading --all in "$@" with ROLL_PARAMS empty, and a
 ## ROLL_PARAMS-first test would show the help instead.
@@ -19,8 +30,7 @@ case "$1" in
   --all)
     requireServiceContainer "${ROLL_ENV_SHELL_CONTAINER}"
     docker cp "${ROLL_ENV_PATH}/./" "${SERVICE_CONTAINER_ID}:${ROLL_CONTAINER_WEB_ROOT}/"
-    "${ROLL_DIR}/bin/roll" fixowns
-    "${ROLL_DIR}/bin/roll" fixperms
+    fixCopiedOwnership
     success "Completed copying all files from host to container."
     ;;
   *)
@@ -37,8 +47,7 @@ case "$1" in
     DEST_PARENT="${ROLL_CONTAINER_WEB_ROOT}/$(dirname -- "${FILE_OR_FOLDER}")"
     docker exec "${SERVICE_CONTAINER_ID}" mkdir -p -- "${DEST_PARENT}"
     docker cp "${ROLL_ENV_PATH}/${FILE_OR_FOLDER}" "${SERVICE_CONTAINER_ID}:${DEST_PARENT}/"
-    "${ROLL_DIR}/bin/roll" fixowns "${FILE_OR_FOLDER}"
-    "${ROLL_DIR}/bin/roll" fixperms "${FILE_OR_FOLDER}"
+    fixCopiedOwnership "${FILE_OR_FOLDER}"
     success "Completed copying ${FILE_OR_FOLDER} from host to container."
     ;;
 esac
