@@ -140,7 +140,7 @@ README's findings list are syntactically valid shell.
 
 RollDev is distributed via Homebrew (`epartment/roll/roll`) and installs itself into `~/.roll` on
 first run, so a released change reaches every installed machine on the next `brew upgrade`, and
-`assertRollDevInstall` (`utils/install.sh:496`) re-runs `roll install` whenever `bin/roll` is newer than
+`assertRollDevInstall` (`utils/install.sh:548`) re-runs `roll install` whenever `bin/roll` is newer than
 `~/.roll/.installed`. When changing anything in `commands/install.cmd`, `utils/install.sh`, or the
 `~/.roll` layout, verify the **upgrade** path and the **fresh-install** path separately — "it
 self-installs, so it is fine" is not an analysis. Several install steps require `sudo` and touch

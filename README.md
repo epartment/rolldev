@@ -36,7 +36,7 @@ Release history is in [CHANGELOG.md](CHANGELOG.md).
 |---|---|---|
 | Host platforms | **macOS and Linux**, both required; Windows via WSL2 | Enforced at `utils/config.sh:458-472`, which fails on any other `$OSTYPE`. See [Supported platforms](#supported-platforms) |
 | Language | Bash, targeting **3.2** | macOS ships bash 3.2.57; no associative arrays anywhere, parallel indexed arrays instead (`utils/config.sh:9-15`, `utils/registry.sh:9-14`) |
-| Orchestration | `docker compose` **≥ 2.2.3** | Version gate `assertDockerCompose` (`utils/core.sh:156`), run by `bin/roll:85-87` for every command that uses Docker; v1 (`docker-compose`) is not supported |
+| Orchestration | `docker compose` **≥ 2.2.3** | Version gate `assertDockerCompose` (`utils/core.sh:165`), run by `bin/roll:85-87` for every command that uses Docker; v1 (`docker-compose`) is not supported |
 | Container images | `ghcr.io/epartment/roll/*` | Built in a **separate repository** (`github.com/epartment/images`); overridable via `ROLL_IMAGE_REPOSITORY` |
 | Reverse proxy | Traefik (`traefik:latest`) | File + Docker providers, HTTP→HTTPS redirect (`config/traefik/traefik.yml`) |
 | DNS | dnsmasq via `ghcr.io/epartment/roll/dnsmasq` | `address=/.test/127.0.0.1`, upstream Cloudflare (`docker/docker-compose.yml:20-53`) |
@@ -80,11 +80,11 @@ cosmetic one. Anything touching these areas needs testing on both:
 |---|---|---|---|
 | Bash version | 3.2.57 (system bash) | usually 5.x | Why the Bash 3.2 constraint exists; use `bash 3.2` compatible syntax only |
 | File sync | Mutagen session, named volume for the web root | direct bind mount, no Mutagen | `environments/<type>/<type>.darwin.yml`, `commands/sync.cmd:19-21` (fatals off darwin) |
-| `sed -i` | BSD — requires a backup suffix | GNU — suffix optional | Always use `sed_inplace` (`utils/core.sh:231`) |
+| `sed -i` | BSD — requires a backup suffix | GNU — suffix optional | Always use `sed_inplace` (`utils/core.sh:240`) |
 | Network probe | `ping` (unreliable) | `ping` (unreliable) | `isOnline` probes the registry `ROLL_IMAGE_REPOSITORY` names with `curl -m 3` instead, avoiding platform flag differences and ICMP blockage |
 | SSH agent socket | fixed host path `/run/host-services/ssh-auth.sock` | `${SSH_AUTH_SOCK}` from the host, and a socat proxy unless UID is 1000 | `environments/includes/php-fpm.darwin.yml` vs `.linux.yml`, `utils/config.sh:934-942` |
 | `.test` DNS | automatic via `/etc/resolver/test` | manual — `roll install` only prints a warning | `commands/install.cmd:20-32` (`installTestResolver`) |
-| Root CA trust | `security add-trusted-cert` | Fedora/CentOS and Debian/Ubuntu paths, with a warning naming the CA file on other distros. Either way the CA is name-constrained to `.test` (plus `ROLL_SERVICE_DOMAIN`) | `utils/install.sh:113-167` (`rollCaTrustStore`, `trustRollCa`) |
+| Root CA trust | `security add-trusted-cert` | Fedora/CentOS and Debian/Ubuntu paths, with a warning naming the CA file on other distros. Either way the CA is name-constrained to `.test` (plus `ROLL_SERVICE_DOMAIN`) | `utils/install.sh:152-205` (`rollCaTrustStore`, `trustRollCa`) |
 | tunnel key permissions | untouched | `chown root:root` on `ssh_key.pub`, because bind mounts are native | `commands/install.cmd:36-45` (`installTunnelKey`) |
 | Xdebug host | `host.docker.internal` | container gateway address, looked up at runtime | `commands/debug.cmd:14-21` |
 | `mapfile` | absent (bash 3.2) | present | `commands/status.cmd:45-52` shows the required fallback |
@@ -109,7 +109,7 @@ brew install epartment/roll/roll
 roll svc up
 ```
 
-The first `roll svc up` triggers `roll install` (via `assertRollDevInstall`, `utils/install.sh:496`),
+The first `roll svc up` triggers `roll install` (via `assertRollDevInstall`, `utils/install.sh:548`),
 which generates a local root CA under `~/.roll/ssl/rootca`, adds it to the system trust store, writes
 `/etc/resolver/test` on macOS, generates the tunnel SSH keypair, and appends a `tunnel.roll.test`
 block to `/etc/ssh/ssh_config`. Several of those steps need `sudo` and will prompt.
@@ -117,9 +117,11 @@ block to `/etc/ssh/ssh_config`. Several of those steps need `sudo` and will prom
 The CA carries a critical name constraint: it can only issue certificates for `.test` (plus
 `ROLL_SERVICE_DOMAIN` when that lies outside `.test`), and its key is kept at mode 0600. An install
 from before 0.8.8 has an unconstrained CA; the first interactive `roll svc` after the upgrade
-replaces it (`migrateRollCa`, `utils/install.sh:351`): it asks for `sudo`, swaps the CA in the trust
+replaces it (`migrateRollCa`, `utils/install.sh:394`): it asks for `sudo`, swaps the CA in the trust
 store, re-signs every certificate in `~/.roll/ssl/certs` with the same hostnames and keys, and
-restarts Traefik, restoring the old CA on any failure. Without a terminal it only warns and leaves a
+restarts Traefik, restoring the old CA on any failure. When an existing certificate covers a name the
+new CA could not issue for (outside `.test` and the service domain, or an IP address), it keeps the
+old CA and lists those certificates instead. Without a terminal it only warns and leaves a
 `~/.roll/.ca-migration-pending` marker; `roll install --regenerate-ca` runs the migration explicitly.
 
 Initialise a project (run from the project root — the directory that will contain `.env.roll`):
@@ -388,7 +390,7 @@ exists to re-mount the repository root's `.git` explicitly
 
 ### Service toggles
 
-Registered in `utils/config.sh:77-104`. Each enabled toggle appends the matching fragment from
+Registered in `utils/config.sh:89-116`. Each enabled toggle appends the matching fragment from
 `environments/includes/`.
 
 | Toggle | Schema default | Service | Exposed at |
@@ -618,7 +620,7 @@ These are enforced by review rather than by tooling, except where noted.
   `boxinfo`, `boxsuccess`, `boxerror` — rather than raw `echo`, so output stays consistent and goes to
   stderr.
 - **Gate OS-specific logic on `$OSTYPE`** (`darwin*` vs Linux) and use `sed_inplace`
-  (`utils/core.sh:231`) instead of `sed -i`, which differs between BSD and GNU. Prefer
+  (`utils/core.sh:240`) instead of `sed -i`, which differs between BSD and GNU. Prefer
   `${ROLL_ENV_SUBT}` where the config has already been loaded, since it also distinguishes `wsl`.
   When adding an OS-specific YAML fragment, remember that `wsl` gets neither the `.darwin.yml` nor
   the `.linux.yml` variant (finding **M12**).
@@ -682,7 +684,7 @@ message. Nothing is lost; the old volume is kept. Read from the code. *Suggested
 containers with `label=com.docker.compose.project=<name from the backup metadata>` instead.
 
 **M17. An older unconstrained RollDev CA stays trusted after the CA migration** —
-`utils/install.sh:125` (`isRollCaTrusted`), `utils/install.sh:351` (`migrateRollCa`). The migration
+`utils/install.sh:164` (`isRollCaTrusted`), `utils/install.sh:394` (`migrateRollCa`). The migration
 replaces the CA in `~/.roll/ssl/rootca` and removes that certificate from the trust store. A RollDev
 CA from an earlier install (another machine name, or a `~/.roll` that was deleted and re-created)
 stays trusted without name constraints, and on macOS trust is detected by the common-name prefix
@@ -731,7 +733,7 @@ Checked during this review and found correct, so the next reader does not re-inv
   had skipped it was a measurement error.
 - **Cross-platform gating is otherwise applied consistently.** Every OS-specific code path found
   branches on `$OSTYPE` or `${ROLL_ENV_SUBT}` rather than assuming a platform: `sed_inplace`
-  (`utils/core.sh:167`) handles the BSD/GNU `sed -i` difference, `commands/sync.cmd:19-21` refuses to
+  (`utils/core.sh:240`) handles the BSD/GNU `sed -i` difference, `commands/sync.cmd:19-21` refuses to
   run off darwin instead of failing obscurely, `commands/debug.cmd:14-21` resolves the Xdebug host
   per platform, `commands/status.cmd:45-52` guards `mapfile`, and `commands/tableplus.cmd` and
   `commands/vnc.cmd` are correctly macOS- and Linux-specific respectively. `isOnline` now probes

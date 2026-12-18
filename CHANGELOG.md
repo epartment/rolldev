@@ -27,7 +27,9 @@ not reproduce), plus the defects found while fixing them.
   Debian/Ubuntu, Fedora), re-signs every certificate in `~/.roll/ssl/certs` with the same hostnames
   and keys, and restarts Traefik. On failure or Ctrl-C the old CA and certificates are restored.
   Without a terminal (CI, build servers) roll only warns and offers the migration again later;
-  `roll install --regenerate-ca` runs it explicitly. Restart browsers and running environments
+  `roll install --regenerate-ca` runs it explicitly. When an existing certificate covers a name the
+  new CA could not issue for (a non-`.test` domain or an IP address), roll keeps the old CA, lists
+  those certificates and leaves the switch to `--regenerate-ca`, so nothing breaks unannounced. Restart browsers and running environments
   afterwards. An older RollDev CA from an earlier install stays trusted (README M17).
 - **Backup passphrases stay off command lines.** gpg reads the passphrase from a file descriptor, and
   `--encrypt`/`--decrypt` take it from the new `ROLL_BACKUP_PASSPHRASE` environment variable (read
@@ -48,7 +50,7 @@ not reproduce), plus the defects found while fixing them.
   on macOS under `/bin/bash` in a `magento2` project: `roll version` 622 → 49 ms,
   `roll has-command clinotty` 889 → 47 ms, `roll config show` 943 → 143 ms. (README M13)
 - **Container commands start no second `roll`.** `roll cli`, `clinotty`, `root`, `shell`, `debug`,
-  `composer`, `magento`, `db`, `redis`, the copy commands and the other wrappers find the service's
+  `composer`, `magento`, `db`, `redis`, `mydumper`, `myloader`, the copy commands and the other wrappers find the service's
   container by its Compose labels and run `docker exec` on it, keeping the user, working directory,
   exit status and "service is not running" error. About 1 s per call instead of 2 to 4.5 s: `db
   connect` 4.3 → 1.15 s, `redis ping` 3.2 → 1.1 s. A TTY is allocated only when stdin and stdout are
@@ -58,7 +60,8 @@ not reproduce), plus the defects found while fixing them.
   `env-init` and `has-command` no longer need a `docker` CLI. A nested `roll` inherits the result
   instead of running `docker compose version` and `docker system info` again.
 - **`roll sync` and `roll env up` on macOS need Mutagen 0.15.0 or later**, and install and upgrade it
-  from the `mutagen-io/mutagen` tap.
+  from the `mutagen-io/mutagen` tap. Version checks (Docker Compose, gum, Mutagen) compare in base 10,
+  so a `0.x` version is no longer misread.
 - **`roll status`, `roll env describe` and `roll env doctor` read container state in one Docker call
   each.** `roll status` takes 1.3 s instead of 2.0 s and matches the `roll` network exactly instead of
   text-parsing `docker/docker-compose.yml`.
