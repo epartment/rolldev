@@ -3,10 +3,37 @@
 
 ROLL_ENV_PATH="$(locateEnvPath)" || exit $?
 loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
-assertDockerRunning
+source "${ROLL_DIR}/utils/container.sh"
 
 ## allow return codes from sub-processes (docker cp, etc.) to bubble up normally
 trap '' ERR
+
+## copyDebugArtifact <kind> <name pattern> <host folder under tmp/> <file or empty> <option>
+## Copies a file xdebug wrote to /tmp in the debug container into the project's tmp folder,
+## offering a choice of the files matching <name pattern> when no file was named.
+function copyDebugArtifact() {
+    local kind="$1" pattern="$2" folder="$3" file="$4" option="$5" line=""
+    local files=()
+
+    requireServiceContainer "${ROLL_ENV_SHELL_DEBUG_CONTAINER}"
+
+    if [[ -z "${file}" ]]; then
+        if ! isInteractive; then
+            fatalNoTty "a ${kind} file" "roll copyfromcontainer ${option} <file>"
+        fi
+        while IFS= read -r line; do
+            [[ -n "${line}" ]] && files+=("${line}")
+        done < <(docker exec "${SERVICE_CONTAINER_ID}" ls /tmp | grep "${pattern}")
+        if (( ${#files[@]} == 0 )); then
+            fatal "No ${kind} files found in /tmp inside ${ROLL_ENV_SHELL_DEBUG_CONTAINER}."
+        fi
+        promptChoose file "roll copyfromcontainer ${option} <file>" "Select a ${kind} file to copy to host:" "${files[@]}"
+    fi
+
+    mkdir -p "${ROLL_ENV_PATH}/tmp/${folder}"
+    docker cp "${SERVICE_CONTAINER_ID}:/tmp/${file}" "${ROLL_ENV_PATH}/tmp/${folder}/"
+    success "Completed copying /tmp/${file} from container to host tmp/${folder} folder."
+}
 
 case "$1" in
   -h|--help)
@@ -17,42 +44,15 @@ case "$1" in
     source "${ROLL_DIR}/commands/usage.cmd"
     ;;
   --all)
-    docker cp "$(roll env ps -q php-fpm)":/var/www/html/./ "${ROLL_ENV_PATH}/"
+    requireServiceContainer "${ROLL_ENV_SHELL_CONTAINER}"
+    docker cp "${SERVICE_CONTAINER_ID}:${ROLL_CONTAINER_WEB_ROOT}/./" "${ROLL_ENV_PATH}/"
     success "Completed copying all files from container to host."
     ;;
   --cachegrind)
-    CACHEGRIND_FILE="${2:-}"
-    if [[ -z "${CACHEGRIND_FILE}" ]]; then
-      if ! isInteractive; then
-        fatalNoTty "a cachegrind file" "roll copyfromcontainer --cachegrind <file>"
-      fi
-      CACHEGRIND_FILES=()
-      while IFS= read -r line; do
-        [[ -n "${line}" ]] && CACHEGRIND_FILES+=("${line}")
-      done < <(docker exec "$(roll env ps -q php-debug)" ls /tmp | grep cachegrind)
-      (( ${#CACHEGRIND_FILES[@]} == 0 )) && fatal "No cachegrind files found in /tmp inside php-debug."
-      promptChoose CACHEGRIND_FILE "roll copyfromcontainer --cachegrind <file>" "Select a cachegrind file to copy to host:" "${CACHEGRIND_FILES[@]}"
-    fi
-    mkdir -p "${ROLL_ENV_PATH}/tmp/profiles"
-    docker cp "$(roll env ps -q php-debug)":/tmp/"${CACHEGRIND_FILE}" "${ROLL_ENV_PATH}/tmp/profiles/"
-    success "Completed copying /tmp/${CACHEGRIND_FILE} from container to host tmp/profiles folder."
+    copyDebugArtifact cachegrind cachegrind profiles "${2:-}" --cachegrind
     ;;
   --traces)
-    TRACE_FILE="${2:-}"
-    if [[ -z "${TRACE_FILE}" ]]; then
-      if ! isInteractive; then
-        fatalNoTty "a trace file" "roll copyfromcontainer --traces <file>"
-      fi
-      TRACE_FILES=()
-      while IFS= read -r line; do
-        [[ -n "${line}" ]] && TRACE_FILES+=("${line}")
-      done < <(docker exec "$(roll env ps -q php-debug)" ls /tmp | grep trace)
-      (( ${#TRACE_FILES[@]} == 0 )) && fatal "No trace files found in /tmp inside php-debug."
-      promptChoose TRACE_FILE "roll copyfromcontainer --traces <file>" "Select a trace file to copy to host:" "${TRACE_FILES[@]}"
-    fi
-    mkdir -p "${ROLL_ENV_PATH}/tmp/traces"
-    docker cp "$(roll env ps -q php-debug)":/tmp/"${TRACE_FILE}" "${ROLL_ENV_PATH}/tmp/traces/"
-    success "Completed copying /tmp/${TRACE_FILE} from container to host tmp/traces folder."
+    copyDebugArtifact trace trace traces "${2:-}" --traces
     ;;
   --realpath)
     REALPATH_FILE="${2:-}"
@@ -62,8 +62,9 @@ case "$1" in
     ## fails, and mirroring the container path under tmp/ would need a parent directory that was
     ## never created. Everything lands flat in the project tmp folder, whose only guaranteed
     ## parent is tmp/ itself - matching how --cachegrind and --traces already work.
+    requireServiceContainer "${ROLL_ENV_SHELL_CONTAINER}"
     mkdir -p "${ROLL_ENV_PATH}/tmp"
-    docker cp "$(roll env ps -q php-fpm)":"${REALPATH_FILE}" "${ROLL_ENV_PATH}/tmp/"
+    docker cp "${SERVICE_CONTAINER_ID}:${REALPATH_FILE}" "${ROLL_ENV_PATH}/tmp/"
     success "Completed copying ${REALPATH_FILE} from container to host tmp folder: ${ROLL_ENV_PATH}/tmp/$(basename -- "${REALPATH_FILE}")"
     ;;
   *)
@@ -71,10 +72,11 @@ case "$1" in
       source "${ROLL_DIR}/commands/usage.cmd"
     fi
     FILE_OR_FOLDER="${ROLL_PARAMS[0]}"
+    requireServiceContainer "${ROLL_ENV_SHELL_CONTAINER}"
     if [[ -f "${FILE_OR_FOLDER}" ]]; then
-      docker cp "$(roll env ps -q php-fpm)":/var/www/html/"${FILE_OR_FOLDER}" "${ROLL_ENV_PATH}/${FILE_OR_FOLDER}"
+      docker cp "${SERVICE_CONTAINER_ID}:${ROLL_CONTAINER_WEB_ROOT}/${FILE_OR_FOLDER}" "${ROLL_ENV_PATH}/${FILE_OR_FOLDER}"
     else
-      docker cp "$(roll env ps -q php-fpm)":/var/www/html/"${FILE_OR_FOLDER}" "${ROLL_ENV_PATH}/$(dirname -- "${FILE_OR_FOLDER}")"
+      docker cp "${SERVICE_CONTAINER_ID}:${ROLL_CONTAINER_WEB_ROOT}/${FILE_OR_FOLDER}" "${ROLL_ENV_PATH}/$(dirname -- "${FILE_OR_FOLDER}")"
     fi
     success "Completed copying ${FILE_OR_FOLDER} from container to host."
     ;;

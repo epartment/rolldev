@@ -3,9 +3,9 @@
 
 ROLL_ENV_PATH="$(locateEnvPath)" || exit $?
 loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
-assertDockerRunning
+source "${ROLL_DIR}/utils/container.sh"
 
-if [[ ${ROLL_REDIS:-1} -eq 0 && ${ROLL_DRAGONFLY:-1} -eq 0 && ${ROLL_VALKEY:-0} -eq 0 ]]; then
+if [[ ${ROLL_REDIS} -eq 0 && ${ROLL_DRAGONFLY} -eq 0 && ${ROLL_VALKEY} -eq 0 ]]; then
   fatal "None of Redis, Dragonfly or Valkey is used in this environment (ROLL_REDIS=0|ROLL_DRAGONFLY=0|ROLL_VALKEY=0)."
 fi
 
@@ -19,15 +19,16 @@ if [[ "${ROLL_PARAMS[0]:-}" == "help" ]] || [[ "${1:-}" == "--help" ]] || [[ "${
   source "${ROLL_DIR}/commands/usage.cmd"
 fi
 
-## load connection information for the redis service
-REDIS_CONTAINER=$(roll env ps -q redis)
-if [[ ! ${REDIS_CONTAINER} ]]; then
+findServiceContainer redis
+if [[ -z "${SERVICE_CONTAINER_ID}" ]]; then
     fatal "No container found for redis service."
 fi
 
 ## Valkey also runs as the `redis` service; its image ships redis-cli only as a compatibility
 ## symlink, so call its own client by name rather than rely on that link staying.
 REDIS_CLI=redis-cli
-[[ ${ROLL_VALKEY:-0} -eq 1 ]] && REDIS_CLI=valkey-cli
+if [[ ${ROLL_VALKEY} -eq 1 ]]; then
+    REDIS_CLI=valkey-cli
+fi
 
-"${ROLL_DIR}/bin/roll" env exec redis "${REDIS_CLI}" "${ROLL_PARAMS[@]}" "$@"
+containerExec "${SERVICE_CONTAINER_ID}" "${REDIS_CLI}" "${ROLL_PARAMS[@]}" "$@"
