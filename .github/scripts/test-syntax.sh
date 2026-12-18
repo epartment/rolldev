@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Parse every command, help and util file with the running bash, and check that no command
-# re-invokes its own help.
-#
-# Run this under the system bash on macOS (bash 3.2): the parse check only means something there,
-# because ShellCheck and bash 5 both accept constructs bash 3.2 rejects (an apostrophe inside a
-# heredoc nested in $( ), for one). The help check applies to commands on ROLL_CMD_ANYARGS, which
-# receive --help themselves; a `roll <name> --help` inside such a command recurses forever.
+## Parse every command, help and util file with the running bash, and check that no command
+## re-invokes its own help.
+##
+## Run this under the system bash on macOS (bash 3.2): the parse check only means something there,
+## because ShellCheck and bash 5 both accept constructs bash 3.2 rejects (an apostrophe inside a
+## heredoc nested in $( ), for one). The help check applies to commands on ROLL_CMD_ANYARGS, which
+## receive --help themselves; a `roll <name> --help` inside such a command recurses forever.
 set -eu
 
 ROLL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -29,8 +29,8 @@ for file in commands/*.cmd commands/*/*.cmd; do
     [[ -e "${file}" ]] || continue
     name="${file##*/}"
     name="${name%.cmd}"
-    # Only commands on ROLL_CMD_ANYARGS receive --help themselves; for everything else bin/roll
-    # renders the help and the inner call terminates, so it is not a defect there.
+    ## Only commands on ROLL_CMD_ANYARGS receive --help themselves; for everything else bin/roll
+    ## renders the help and the inner call terminates, so it is not a defect there.
     case "${anyargs}" in
         *" ${name} "*) ;;
         *) continue ;;

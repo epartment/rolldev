@@ -89,7 +89,7 @@ function generateRollEnvYml() {
 
     mkdir -p "${ROLL_ENV_PATH}/.roll"
 
-    # Build Traefik host rules
+    ## Build Traefik host rules
     local traefik_rules=""
     local first=true
 
@@ -102,7 +102,7 @@ function generateRollEnvYml() {
         traefik_rules+="HostRegexp(\`^.+\\.${hostname//./\\.}\$\$\`) || Host(\`${hostname}\`)"
     done < <(getAllHostnames)
 
-    # Build extra_hosts entries
+    ## Build extra_hosts entries
     local extra_hosts=""
     while IFS= read -r hostname; do
         extra_hosts+="      - \"${hostname}:\${TRAEFIK_ADDRESS:-0.0.0.0}\"\n"
@@ -190,7 +190,7 @@ function generateStoreConfigs() {
     generateRollEnvYml
 }
 
-# Main command handler
+## Main command handler
 case "${ROLL_PARAMS[0]}" in
     init)
         generateStoreConfigs

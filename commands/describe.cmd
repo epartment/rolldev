@@ -36,7 +36,7 @@ fi
 ROLL_ENV_PATH="$(locateEnvPath)" || exit $?
 loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
 
-# Colors
+## Colors
 GREEN='\033[32m'
 RED='\033[31m'
 CYAN='\033[36m'
@@ -44,10 +44,10 @@ BOLD='\033[1m'
 DIM='\033[2m'
 NC='\033[0m'
 
-# Ask Compose once which containers this project has and what state each is in, keyed by service
-# label rather than by a reconstructed container name. Resolving each service individually meant a
-# full roll re-entry per row - config load plus a compose call - which took ~9s on a nine-service
-# project against ~1.3s for the whole command before.
+## Ask Compose once which containers this project has and what state each is in, keyed by service
+## label rather than by a reconstructed container name. Resolving each service individually meant a
+## full roll re-entry per row - config load plus a compose call - which took ~9s on a nine-service
+## project against ~1.3s for the whole command before.
 ROLL_DESCRIBE_SERVICES=()
 ROLL_DESCRIBE_STATES=()
 while IFS='=' read -r describe_service describe_state; do
@@ -58,8 +58,8 @@ done < <(docker ps -a \
     --filter "label=com.docker.compose.project=${ROLL_ENV_NAME}" \
     --format '{{.Label "com.docker.compose.service"}}={{.State}}' 2>/dev/null)
 
-# Get container status (returns "running" or "stopped")
-get_status_text() {
+## Get container status (returns "running" or "stopped")
+function get_status_text() {
     local service=$1
     local i=0
 
@@ -78,8 +78,8 @@ get_status_text() {
     echo "stopped"
 }
 
-# True when this project has a container for the service, in any state
-hasDescribeService() {
+## True when this project has a container for the service, in any state
+function hasDescribeService() {
     local i=0
 
     while [[ $i -lt ${#ROLL_DESCRIBE_SERVICES[@]} ]]; do
@@ -90,8 +90,8 @@ hasDescribeService() {
     return 1
 }
 
-# Print status with color
-print_status() {
+## Print status with color
+function print_status() {
     local status=$1
     if [[ "$status" == "running" ]]; then
         printf "${GREEN}%-8s${NC}" "running"
@@ -100,17 +100,17 @@ print_status() {
     fi
 }
 
-# Table dimensions
+## Table dimensions
 W=95
 
-# Horizontal lines
-line_top() {
+## Horizontal lines
+function line_top() {
     printf "${CYAN}┌"
     printf '─%.0s' $(seq 1 $((W-2)))
     printf "┐${NC}\n"
 }
 
-line_mid() {
+function line_mid() {
     printf "${CYAN}├"
     printf '─%.0s' $(seq 1 14)
     printf "┼"
@@ -122,7 +122,7 @@ line_mid() {
     printf "┤${NC}\n"
 }
 
-line_bot() {
+function line_bot() {
     printf "${CYAN}└"
     printf '─%.0s' $(seq 1 14)
     printf "┴"
@@ -134,13 +134,13 @@ line_bot() {
     printf "┘${NC}\n"
 }
 
-# Header row
-header_row() {
+## Header row
+function header_row() {
     printf "${CYAN}│${NC} ${BOLD}%-12s${NC} ${CYAN}│${NC} ${BOLD}%-8s${NC} ${CYAN}│${NC} ${BOLD}%-43s${NC} ${CYAN}│${NC} ${BOLD}%-20s${NC} ${CYAN}│${NC}\n" "$1" "$2" "$3" "$4"
 }
 
-# Data row with status
-data_row() {
+## Data row with status
+function data_row() {
     local name=$1
     local status=$2
     local url=$3
@@ -150,32 +150,32 @@ data_row() {
     printf " ${CYAN}│${NC} %-43s ${CYAN}│${NC} %-20s ${CYAN}│${NC}\n" "$url" "$info"
 }
 
-# Sub row (continuation, no status)
-sub_row() {
+## Sub row (continuation, no status)
+function sub_row() {
     printf "${CYAN}│${NC} %-12s ${CYAN}│${NC} %-8s ${CYAN}│${NC} ${DIM}%-43s${NC} ${CYAN}│${NC} %-20s ${CYAN}│${NC}\n" "" "" "$1" "$2"
 }
 
-# Info row (spans columns)
-info_row() {
+## Info row (spans columns)
+function info_row() {
     printf "${CYAN}│${NC} ${BOLD}%-12s${NC} ${CYAN}│${NC} %-76s ${CYAN}│${NC}\n" "$1" "$2"
 }
 
-# Text row (spans columns, for URLs)
-text_row() {
+## Text row (spans columns, for URLs)
+function text_row() {
     printf "${CYAN}│${NC} %-12s ${CYAN}│${NC} %-76s ${CYAN}│${NC}\n" "" "$1"
 }
 
-# Collects one service row for --format json (name/status/url/info only - never the sub_row
-# credential hints such as the "magento/magento" default login, which are never passed here).
+## Collects one service row for --format json (name/status/url/info only - never the sub_row
+## credential hints such as the "magento/magento" default login, which are never passed here).
 jsonServiceNames=()
 jsonServiceStates=()
 jsonServiceUrls=()
 jsonServiceInfos=()
 
-# Renders a service row: the human table when human, or captures it for json when json. Single
-# call site per service, so status is looked up (from the cached arrays above, no docker call)
-# exactly once either way.
-service_row() {
+## Renders a service row: the human table when human, or captures it for json when json. Single
+## call site per service, so status is looked up (from the cached arrays above, no docker call)
+## exactly once either way.
+function service_row() {
     local name=$1
     local status=$2
     local url=$3
@@ -195,7 +195,7 @@ PROJECT_URL="https://${TRAEFIK_SUBDOMAIN:-app}.${TRAEFIK_DOMAIN}"
 if [[ "${DESCRIBE_FORMAT}" != "json" ]]; then
     echo ""
 
-    # Header box
+    ## Header box
     line_top
     printf "${CYAN}│${NC} ${BOLD}Project:${NC} %-83s ${CYAN}│${NC}\n" "${ROLL_ENV_NAME} ${ROLL_ENV_PATH}"
     printf "${CYAN}│${NC} ${BOLD}Domain:${NC}  %-83s ${CYAN}│${NC}\n" "${PROJECT_URL}"
@@ -203,12 +203,12 @@ if [[ "${DESCRIBE_FORMAT}" != "json" ]]; then
     printf "${CYAN}│${NC} ${BOLD}Router:${NC}  %-83s ${CYAN}│${NC}\n" "traefik"
     line_mid
 
-    # Table header
+    ## Table header
     header_row "SERVICE" "STATUS" "URL/PORT" "INFO"
     line_mid
 fi
 
-# Services
+## Services
 if [[ "${ROLL_NGINX}" == "1" ]]; then
     service_row "nginx" "$(get_status_text nginx)" "${PROJECT_URL}" "${ROLL_ENV_TYPE}"
     [[ "${DESCRIBE_FORMAT}" != "json" ]] && sub_row "InDocker: nginx:80,443" "Server: nginx-fpm"
@@ -323,14 +323,14 @@ fi
 
 line_mid
 
-# Project URLs
+## Project URLs
 if [[ -f "${ROLL_ENV_PATH}/.roll/stores.json" ]] && command -v jq &> /dev/null; then
     info_row "Project URLs" ""
 
-    # Main URL
+    ## Main URL
     text_row "${PROJECT_URL}"
 
-    # Store URLs
+    ## Store URLs
     jq -r '.stores | keys[]' "${ROLL_ENV_PATH}/.roll/stores.json" 2>/dev/null | while read hostname; do
         text_row "https://${hostname}"
     done

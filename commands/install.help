@@ -59,4 +59,4 @@ ROLL_USAGE=$(cat <<EOF
   roll env-init             # Initialize a new project environment
   roll --help               # General Roll help
 EOF
-) 
+)

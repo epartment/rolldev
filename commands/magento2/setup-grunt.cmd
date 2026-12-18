@@ -21,9 +21,9 @@ THEME_PATH="select theme_path from theme where theme_id in ($DEFAULT_THEME_ID);"
 VENDOR_THEME=$("${ROLL_DIR}/bin/roll" magerun db:query "$THEME_PATH" | sed -n 2p | cut -d$'\r' -f1)
 THEME=$(echo "$VENDOR_THEME" | cut -d'/' -f2)
 LOCALE_CODE=$("${ROLL_DIR}/bin/roll" magento config:show general/locale/code | cut -d$'\r' -f1 | sed 's/ *$//g')
-# Generate local-theme.js for custom theme. `read -d ''` returns non-zero when it reaches the end
-# of the heredoc, which is how it always ends here, so the leading `!` keeps that status from
-# tripping `set -e` (command bodies are sourced into bin/roll's errexit shell).
+## Generate local-theme.js for custom theme. `read -d ''` returns non-zero when it reaches the end
+## of the heredoc, which is how it always ends here, so the leading `!` keeps that status from
+## tripping `set -e` (command bodies are sourced into bin/roll's errexit shell).
 ! read -r -d '' GEN_THEME_JS << EOM
 var fs = require('fs');
 var util = require('util');
@@ -50,14 +50,14 @@ else
     "${ROLL_DIR}/bin/roll" node -e "$GEN_THEME_JS"
 fi
 
-# Create files from sample files if they do not yet exist; these live in the project root, which
-# is what the container mounts, wherever the command was started from
+## Create files from sample files if they do not yet exist; these live in the project root, which
+## is what the container mounts, wherever the command was started from
 for gruntFile in package.json Gruntfile.js grunt-config.json; do
     test -f "${ROLL_ENV_PATH}/${gruntFile}" || cp "${ROLL_ENV_PATH}/${gruntFile}.sample" "${ROLL_ENV_PATH}/${gruntFile}"
 done
 
-# Disable grunt-contrib-jasmine on ARM processors (incompatible); this is a property of the CPU,
-# not of the OS, and Apple Silicon reports arm64 where Linux reports aarch64
+## Disable grunt-contrib-jasmine on ARM processors (incompatible); this is a property of the CPU,
+## not of the OS, and Apple Silicon reports arm64 where Linux reports aarch64
 case "$(uname -m)" in
     arm64|aarch64)
         sed_inplace 's/"grunt-contrib-jasmine": "[~.0-9]*",//' "${ROLL_ENV_PATH}/package.json"

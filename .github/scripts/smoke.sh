@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-#
-# Docker-free smoke test for the `roll` CLI.
-#
-# Exercises commands that need neither a running Docker daemon nor an existing project checkout,
-# so platform-specific regressions (bash 3.2 syntax, BSD vs GNU tool differences) surface without
-# needing the full Docker-backed environment stack. Run from CI (macos-latest + ubuntu-latest) or
-# locally.
-#
-# Usage: smoke.sh [native|bash32]
-#   native (default)  invoke roll via its own #!/usr/bin/env bash shebang, and source the utils
-#                     with the first bash on PATH
-#   bash32            invoke roll and source the utils under /bin/bash, to exercise bash 3.2.57 on
-#                     macOS rather than whatever newer bash happens to be first on PATH
+##
+## Docker-free smoke test for the `roll` CLI.
+##
+## Exercises commands that need neither a running Docker daemon nor an existing project checkout,
+## so platform-specific regressions (bash 3.2 syntax, BSD vs GNU tool differences) surface without
+## needing the full Docker-backed environment stack. Run from CI (macos-latest + ubuntu-latest) or
+## locally.
+##
+## Usage: smoke.sh [native|bash32]
+##   native (default)  invoke roll via its own #!/usr/bin/env bash shebang, and source the utils
+##                     with the first bash on PATH
+##   bash32            invoke roll and source the utils under /bin/bash, to exercise bash 3.2.57 on
+##                     macOS rather than whatever newer bash happens to be first on PATH
 
 set -eu
 
@@ -39,12 +39,12 @@ esac
 ## output is redirected or captured.
 exec 3>&2
 
-fail() {
+function fail() {
   >&2 echo "FAIL: $*"
   exit 1
 }
 
-run() {
+function run() {
   >&3 echo "+ roll $*"
   "${ROLL_BIN[@]}" "$@"
 }
@@ -57,7 +57,7 @@ run registry paths >/dev/null
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/roll-smoke.XXXXXX")"
 TMP_DIR="$(cd -- "${TMP_DIR}" && pwd -P)"
-cleanup() {
+function cleanup() {
   rm -rf -- "${TMP_DIR}"
 }
 trap cleanup EXIT
@@ -67,26 +67,26 @@ trap cleanup EXIT
   run env-init smoketest magento2
   run config validate
 
-  # The version overview reads the catalog and the project config only, so it needs no network
+  ## The version overview reads the catalog and the project config only, so it needs no network
   run config versions >/dev/null
 
-  # Setting a version non-interactively must rewrite the pin in place. The registry lookup that
-  # would warn about an unknown tag is best-effort, so this passes with or without network access.
+  ## Setting a version non-interactively must rewrite the pin in place. The registry lookup that
+  ## would warn about an unknown tag is best-effort, so this passes with or without network access.
   run config version php 8.2 >/dev/null 2>&1
   grep -q '^PHP_VERSION=8.2$' .env.roll || fail "roll config version did not write PHP_VERSION=8.2"
   [[ "$(grep -c '^PHP_VERSION=' .env.roll)" == "1" ]] \
     || fail "roll config version left more than one PHP_VERSION line"
 
-  # Same again, so the "nothing to change" path is exercised and stays a success
+  ## Same again, so the "nothing to change" path is exercised and stays a success
   run config version php 8.2 >/dev/null 2>&1
 
-  # A commented pin is replaced rather than duplicated (magento2's init.env ships one)
+  ## A commented pin is replaced rather than duplicated (magento2's init.env ships one)
   run config version opensearch 2.19 >/dev/null 2>&1
   [[ "$(grep -c '^#*[[:space:]]*OPENSEARCH_VERSION=' .env.roll)" == "1" ]] \
     || fail "roll config version duplicated the commented OPENSEARCH_VERSION line"
 
-  # With no terminal, the service prompt must fail naming the non-interactive form, and write
-  # nothing - this is the contract automation depends on
+  ## With no terminal, the service prompt must fail naming the non-interactive form, and write
+  ## nothing - this is the contract automation depends on
   if out="$(run config version 2>&1 </dev/null)"; then
     fail "roll config version succeeded with no terminal and no arguments"
   fi
@@ -100,8 +100,8 @@ trap cleanup EXIT
   fi
 )
 
-# Config loader invariants. Each check sources the utils the way bin/roll does, against a project
-# and a global config directory under TMP_DIR, and prints what the loader resolved.
+## Config loader invariants. Each check sources the utils the way bin/roll does, against a project
+## and a global config directory under TMP_DIR, and prints what the loader resolved.
 CONFIG_HOME="${TMP_DIR}/config-home"
 CONFIG_PROJECT="${TMP_DIR}/config-project"
 CONFIG_STDERR="${TMP_DIR}/config-stderr"
@@ -109,7 +109,7 @@ mkdir -p "${CONFIG_HOME}" "${CONFIG_PROJECT}"
 
 ## with_config_utils <shell code> [arg...]
 ## Runs the code in a fresh shell with the config utils sourced; the args become $1, $2, ...
-with_config_utils() {
+function with_config_utils() {
   local code="$1"
   shift
   ROLL_DIR="${ROLL_DIR}" ROLL_HOME_DIR="${CONFIG_HOME}" ROLL_ADVISORIES=1 "${SHELL_BIN[@]}" -c '
@@ -184,8 +184,8 @@ for dir in "${TMP_DIR}/stack/sub" "${TMP_DIR}/stack/sub/deeper"; do
   [[ "${out}" == "${TMP_DIR}/stack" ]] || fail "locateEnvPath from ${dir} returned ${out}, not ${TMP_DIR}/stack"
 done
 
-# Docker-free commands must not touch docker at all, and a Docker command must check it first. A
-# docker stub first on PATH records every call and reports no compose version.
+## Docker-free commands must not touch docker at all, and a Docker command must check it first. A
+## docker stub first on PATH records every call and reports no compose version.
 >&3 echo "+ Docker checks run only for commands that use Docker"
 mkdir -p "${TMP_DIR}/stub-bin"
 printf '#!/bin/sh\necho "$*" >> "%s/docker-calls"\nexit 1\n' "${TMP_DIR}" > "${TMP_DIR}/stub-bin/docker"

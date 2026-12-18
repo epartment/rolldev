@@ -47,7 +47,7 @@ DOCKER_COMPOSE_ARGS=()
 DOCKER_COMPOSE_ARGS+=("-f")
 DOCKER_COMPOSE_ARGS+=("${ROLL_DIR}/docker/docker-compose.yml")
 
-# Optional service flags, read through the schema so the default (1) is authoritative
+## Optional service flags, read through the schema so the default (1) is authoritative
 ROLL_SERVICE_PORTAINER="$(getConfig ROLL_SERVICE_PORTAINER 1)"
 if [[ "${ROLL_SERVICE_PORTAINER}" == 1 ]]; then
     DOCKER_COMPOSE_ARGS+=("-f")

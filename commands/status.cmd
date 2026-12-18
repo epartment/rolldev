@@ -151,7 +151,7 @@ if [[ -n "${rollNetworkId}" ]]; then
         initConfigSchema
         loadConfigFromFile "${ROLL_HOME_DIR}/.env"
     fi
-    # Read through the schema so the default (1) is authoritative, matching svc.cmd
+    ## Read through the schema so the default (1) is authoritative, matching svc.cmd
     portainerEnabled="$(getConfig ROLL_SERVICE_PORTAINER 1)"
     startpageEnabled="$(getConfig ROLL_SERVICE_STARTPAGE 1)"
 

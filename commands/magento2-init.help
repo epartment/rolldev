@@ -22,7 +22,7 @@ ROLL_USAGE=$(cat <<EOF
 
 \033[33mDescription:\033[0m
   This command scaffolds a complete Magento 2 project from scratch, including:
-  
+
   • Automatic compatible software version configuration
   • Environment initialization with Docker services
   • SSL certificate generation

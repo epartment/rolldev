@@ -12,18 +12,18 @@ done
 
 source "${ROLL_DIR}/utils/magento2-init.sh"
 
-# Default Magento version (minimum supported: 2.4.6)
+## Default Magento version (minimum supported: 2.4.6)
 DEFAULT_MAGENTO_VERSION="2.4.x"
 
-# Extract parameters
+## Extract parameters
 PROJECT_NAME="${ROLL_PARAMS[0]:-}"
 MAGENTO_VERSION="${ROLL_PARAMS[1]:-$DEFAULT_MAGENTO_VERSION}"
 TARGET_DIR="${ROLL_PARAMS[2]:-}"
 
-# Phase: resolve version -- validate arguments
+## Phase: resolve version -- validate arguments
 m2initValidateArguments
 
-# Phase: create project -- resolve the target directory and create it
+## Phase: create project -- resolve the target directory and create it
 m2initResolveTargetDir
 
 success "Initializing Magento 2 project: ${PROJECT_NAME}"
@@ -32,14 +32,14 @@ info "Target directory: ${TARGET_DIR}"
 
 m2initCreateProjectDirectory
 
-# Phase: resolve version (software versions) -- determine compatible software versions
+## Phase: resolve version (software versions) -- determine compatible software versions
 m2initStep 2 "Determining compatible software versions..."
 m2initResolveSoftwareVersions "${MAGENTO_VERSION}"
 
-# Phase: write env -- initialize the environment and align .env.roll with the resolved versions
+## Phase: write env -- initialize the environment and align .env.roll with the resolved versions
 m2initWriteEnvConfig
 
-# Phase: install -- certificate, environment start, Magento source, setup, configuration, admin user
+## Phase: install -- certificate, environment start, Magento source, setup, configuration, admin user
 m2initSignCertificate
 m2initStartEnvironment
 m2initInstallMagentoSource

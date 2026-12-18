@@ -20,30 +20,30 @@ M2INIT_REDIS_TIMEOUT=30
 M2INIT_ADMIN_FRONTNAME="shopmanager"
 
 ## m2initStep <number> <text> - print one numbered progress line
-function m2initStep () {
+function m2initStep() {
     info "[$1/${M2INIT_STEP_COUNT}] $2"
 }
 
 ## Phase: resolve version -- validate project name and Magento version arguments
-function m2initValidateArguments () {
-    # Validate project name
+function m2initValidateArguments() {
+    ## Validate project name
     if [ -z "${PROJECT_NAME}" ]; then
         error "Project name is required."
         ## prints the command's help file and exits
         source "${ROLL_DIR}/commands/usage.cmd"
     fi
 
-    # Validate project name format
+    ## Validate project name format
     if [[ ! "${PROJECT_NAME}" =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$ ]]; then
         fatal "Project name should contain only lowercase letters, numbers, and hyphens, and must start and end with a letter or number."
     fi
 
-    # Validate Magento version format and minimum version (2.4.6+)
+    ## Validate Magento version format and minimum version (2.4.6+)
     if [[ ! "${MAGENTO_VERSION}" =~ ^2\.4(\.[6-9x]+)?(-p[0-9]+)?$ ]] && [[ ! "${MAGENTO_VERSION}" =~ ^2\.[5-9](\.[0-9x]+)?(-p[0-9]+)?$ ]]; then
         fatal "Invalid Magento version format. Supported formats: 2.4.6+, 2.4.7, 2.4.7-p3, 2.4.8, etc."
     fi
 
-    # Check minimum version requirement (2.4.6+)
+    ## Check minimum version requirement (2.4.6+)
     if [[ "${MAGENTO_VERSION}" =~ ^2\.4\.([0-5])($|-p) ]]; then
         fatal "Magento version ${MAGENTO_VERSION} is not supported. The minimum supported version is 2.4.6; for older versions install manually or upgrade to 2.4.6+."
     fi
@@ -58,12 +58,12 @@ function m2initValidateArguments () {
 ## ELASTICSEARCH_VERSION keeps the Elasticsearch version used as the install fallback. VALKEY_VERSION
 ## is non-empty for the releases whose requirements list Valkey instead of Redis (2.4.8 and later);
 ## m2initWriteEnvConfig then enables Valkey in place of Redis.
-function m2initResolveSoftwareVersions () {
+function m2initResolveSoftwareVersions() {
     local magento_version="$1"
     local base_version
     local patch_version=""
 
-    # Extract base version and patch version
+    ## Extract base version and patch version
     if [[ "${magento_version}" =~ ^([0-9]+\.[0-9]+\.[0-9x]+)(-p([0-9]+))?$ ]]; then
         base_version="${BASH_REMATCH[1]}"
         patch_version="${BASH_REMATCH[3]:-0}"
@@ -72,7 +72,7 @@ function m2initResolveSoftwareVersions () {
         patch_version="0"
     fi
 
-    # Defaults are the 2.4.6 requirements; the arms below override what differs
+    ## Defaults are the 2.4.6 requirements; the arms below override what differs
     PHP_VERSION="8.2"
     DB_DISTRIBUTION_VERSION="10.6"
     ELASTICSEARCH_VERSION="7.17"
@@ -84,7 +84,7 @@ function m2initResolveSoftwareVersions () {
     COMPOSER_VERSION="2"
     NODE_VERSION="19"
 
-    # Version mapping based on Magento compatibility matrix (2.4.6+ only)
+    ## Version mapping based on Magento compatibility matrix (2.4.6+ only)
     case "${base_version}" in
         "2.4.9"*)
             PHP_VERSION="8.4"
@@ -120,7 +120,7 @@ function m2initResolveSoftwareVersions () {
             fi
             ;;
         "2.4.x"|"2.4"*)
-            # Default to latest stable versions for 2.4.x
+            ## Default to latest stable versions for 2.4.x
             PHP_VERSION="8.3"
             REDIS_VERSION="7.2"
             RABBITMQ_VERSION="3.13"
@@ -151,11 +151,11 @@ function m2initResolveSoftwareVersions () {
 
 ## Phase: create project -- resolve TARGET_DIR from PROJECT_NAME and the optional target directory
 ## Sets: TARGET_DIR
-function m2initResolveTargetDir () {
+function m2initResolveTargetDir() {
     if [ -z "${TARGET_DIR}" ]; then
         TARGET_DIR="$(pwd)/${PROJECT_NAME}"
     else
-        # Handle relative paths and ensure absolute path
+        ## Handle relative paths and ensure absolute path
         if [[ "${TARGET_DIR}" != /* ]]; then
             TARGET_DIR="$(pwd)/${TARGET_DIR}"
         fi
@@ -166,8 +166,8 @@ function m2initResolveTargetDir () {
 }
 
 ## Phase: create project -- create and enter the project directory
-function m2initCreateProjectDirectory () {
-    # Check if target directory already exists
+function m2initCreateProjectDirectory() {
+    ## Check if target directory already exists
     if [ -d "${TARGET_DIR}" ]; then
         fatal "Directory ${TARGET_DIR} already exists."
     fi
@@ -181,13 +181,13 @@ function m2initCreateProjectDirectory () {
 
 ## m2initReplaceEnvValue <key> <value>
 ## Rewrite an existing KEY=... line in ${ENV_FILE}; a file without the key is left as it is.
-function m2initReplaceEnvValue () {
+function m2initReplaceEnvValue() {
     sed_inplace "s/^${1}=.*/${1}=${2}/" "${ENV_FILE}"
 }
 
 ## m2initDeleteEnvKey <key>
 ## Remove the KEY=... line from ${ENV_FILE}, if there is one.
-function m2initDeleteEnvKey () {
+function m2initDeleteEnvKey() {
     sed_inplace "/^${1}=/d" "${ENV_FILE}"
 }
 
@@ -197,7 +197,7 @@ function m2initDeleteEnvKey () {
 ## carries, and fetchEnvInitFile prefers a user's own ~/.roll or project .roll/environments/magento2/init.env
 ## over the bundled one: a template written before Valkey existed has no ROLL_VALKEY line, so
 ## switching Redis off without this would leave no in-memory store running at all.
-function m2initSetEnvValue () {
+function m2initSetEnvValue() {
     local key="$1" value="$2"
 
     if grep -q "^${key}=" "${ENV_FILE}"; then
@@ -219,11 +219,11 @@ function m2initSetEnvValue () {
 ## REDIS_VERSION, VALKEY_VERSION, RABBITMQ_VERSION, VARNISH_VERSION, COMPOSER_VERSION, NODE_VERSION
 ## (from m2initResolveSoftwareVersions)
 ## Sets: ENV_FILE
-function m2initWriteEnvConfig () {
+function m2initWriteEnvConfig() {
     m2initStep 3 "Initializing environment configuration..."
     "${ROLL_DIR}/bin/roll" env-init "${PROJECT_NAME}" magento2
 
-    # Update .env.roll with version-specific software versions
+    ## Update .env.roll with version-specific software versions
     m2initStep 4 "Updating environment with compatible software versions..."
     ENV_FILE="${TARGET_DIR}/.env.roll"
 
@@ -234,26 +234,26 @@ function m2initWriteEnvConfig () {
     m2initReplaceEnvValue RABBITMQ_VERSION "${RABBITMQ_VERSION}"
     m2initReplaceEnvValue VARNISH_VERSION "${VARNISH_VERSION}"
 
-    # Handle search engine configuration (OpenSearch vs Elasticsearch)
+    ## Handle search engine configuration (OpenSearch vs Elasticsearch)
     if [[ -n "${OPENSEARCH_VERSION}" ]]; then
-        # Use OpenSearch for newer Magento versions (2.4.8+); Elasticsearch stays the install fallback
+        ## Use OpenSearch for newer Magento versions (2.4.8+); Elasticsearch stays the install fallback
         m2initReplaceEnvValue ROLL_ELASTICSEARCH 0
         m2initReplaceEnvValue ROLL_OPENSEARCH 1
-        # Replace ELASTICSEARCH_VERSION with OPENSEARCH_VERSION
+        ## Replace ELASTICSEARCH_VERSION with OPENSEARCH_VERSION
         sed_inplace "s/^ELASTICSEARCH_VERSION=.*/OPENSEARCH_VERSION=${OPENSEARCH_VERSION}/" "${ENV_FILE}"
         echo "  OpenSearch: ${OPENSEARCH_VERSION} (primary)"
         echo "  Elasticsearch: ${ELASTICSEARCH_VERSION} (fallback)"
     else
-        # Use Elasticsearch for older versions
+        ## Use Elasticsearch for older versions
         m2initReplaceEnvValue ROLL_ELASTICSEARCH 1
         m2initReplaceEnvValue ROLL_OPENSEARCH 0
         m2initReplaceEnvValue ELASTICSEARCH_VERSION "${ELASTICSEARCH_VERSION}"
-        # Ensure OpenSearch version is not present
+        ## Ensure OpenSearch version is not present
         m2initDeleteEnvKey OPENSEARCH_VERSION
     fi
 
-    # In-memory store: Valkey where the release's requirements list it (2.4.8+), Redis before that.
-    # Both run as the `redis` service, so the setup:install flags below are the same either way.
+    ## In-memory store: Valkey where the release's requirements list it (2.4.8+), Redis before that.
+    ## Both run as the `redis` service, so the setup:install flags below are the same either way.
     m2initReplaceEnvValue ROLL_DRAGONFLY 0
     m2initDeleteEnvKey DRAGONFLY_VERSION
     if [[ -n "${VALKEY_VERSION}" ]]; then
@@ -272,7 +272,7 @@ function m2initWriteEnvConfig () {
 }
 
 ## Phase: install -- sign the SSL certificate for the project
-function m2initSignCertificate () {
+function m2initSignCertificate() {
     m2initStep 5 "Signing SSL certificate..."
     "${ROLL_DIR}/bin/roll" sign-certificate "${PROJECT_NAME}.test"
 
@@ -282,7 +282,7 @@ function m2initSignCertificate () {
 ## m2initWaitFor <timeout seconds> <command> [args...]
 ## Poll the command every M2INIT_POLL_INTERVAL seconds until it succeeds (0) or the timeout runs
 ## out (1), printing a progress dot per attempt on the line the caller started.
-function m2initWaitFor () {
+function m2initWaitFor() {
     local remaining="$1"
     shift
 
@@ -301,48 +301,48 @@ function m2initWaitFor () {
     return 1
 }
 
-function m2initDatabaseReady () {
+function m2initDatabaseReady() {
     "${ROLL_DIR}/bin/roll" db connect -e "SELECT 1;" >/dev/null 2>&1
 }
 
 ## m2initSearchPortOpen <host> <port>
-function m2initSearchPortOpen () {
+function m2initSearchPortOpen() {
     "${ROLL_DIR}/bin/roll" cli bash -c "timeout 5 bash -c '</dev/tcp/${1}/${2}'" 2>/dev/null
 }
 
 ## m2initSearchReady <host> <port> - the port accepts connections and the cluster answers over HTTP
-function m2initSearchReady () {
+function m2initSearchReady() {
     m2initSearchPortOpen "$1" "$2" \
         && "${ROLL_DIR}/bin/roll" cli curl -f -s "http://${1}:${2}/_cluster/health" >/dev/null 2>&1
 }
 
-function m2initRedisReady () {
+function m2initRedisReady() {
     "${ROLL_DIR}/bin/roll" redis ping 2>/dev/null | grep -q PONG
 }
 
 ## Phase: install -- start the environment and wait for db/search/redis to become ready
 ## Requires: ENV_FILE
-function m2initStartEnvironment () {
+function m2initStartEnvironment() {
     local search_host="elasticsearch"
     local search_port="9200"
 
     m2initStep 6 "Starting project environment..."
     "${ROLL_DIR}/bin/roll" env up
 
-    # Wait for services to be ready
+    ## Wait for services to be ready
     m2initStep 7 "Waiting for services to be ready..."
     info "Checking service status..."
 
-    # Wait for database to be ready
+    ## Wait for database to be ready
     echo -n "Waiting for database... "
     if ! m2initWaitFor "${M2INIT_SERVICE_TIMEOUT}" m2initDatabaseReady; then
         fatal "Database not ready after ${M2INIT_SERVICE_TIMEOUT} seconds"
     fi
 
-    # Wait for search engine to be ready
+    ## Wait for search engine to be ready
     echo -n "Waiting for search engine... "
 
-    # Determine search engine host from the environment file, which says which service is enabled
+    ## Determine search engine host from the environment file, which says which service is enabled
     if grep -q "^ROLL_OPENSEARCH=1" "${ENV_FILE}" 2>/dev/null; then
         search_host="opensearch"
         echo -n "(OpenSearch) "
@@ -357,7 +357,7 @@ function m2initStartEnvironment () {
         fatal "Make sure the ${search_host} service is running with 'roll env up'"
     fi
 
-    # Wait for Redis to be ready
+    ## Wait for Redis to be ready
     echo -n "Waiting for Redis/Valkey... "
     if ! m2initWaitFor "${M2INIT_REDIS_TIMEOUT}" m2initRedisReady; then
         fatal "Redis/Valkey not ready after ${M2INIT_REDIS_TIMEOUT} seconds"
@@ -369,7 +369,7 @@ function m2initStartEnvironment () {
 }
 
 ## Phase: install -- create the Magento project via composer inside the container
-function m2initInstallMagentoSource () {
+function m2initInstallMagentoSource() {
     local meta_package="magento/project-community-edition"
 
     m2initStep 8 "Setting up Magento project files..."
@@ -377,7 +377,7 @@ function m2initInstallMagentoSource () {
     info "This process requires Magento Marketplace credentials."
     info "If you haven't configured them globally, you'll be prompted during composer install."
 
-    # Create project using composer inside container
+    ## Create project using composer inside container
     "${ROLL_DIR}/bin/roll" cli bash -c "
         set -e
 
@@ -401,7 +401,7 @@ function m2initInstallMagentoSource () {
 ## m2initSelectSearchOptions <opensearch|elasticsearch7>
 ## Sets: M2INIT_SEARCH_OPTIONS, the setup:install flags that point Magento at the search service.
 ## Both services answer on the host named after the engine, port 9200, without authentication.
-function m2initSelectSearchOptions () {
+function m2initSelectSearchOptions() {
     case "$1" in
         opensearch)
             M2INIT_SEARCH_OPTIONS=(
@@ -427,7 +427,7 @@ function m2initSelectSearchOptions () {
 }
 
 ## m2initSearchEngineParams - the selected search flags laid out for the install log
-function m2initSearchEngineParams () {
+function m2initSearchEngineParams() {
     local option="" out="" separator=""
 
     for option in "${M2INIT_SEARCH_OPTIONS[@]}"; do
@@ -441,7 +441,7 @@ function m2initSearchEngineParams () {
 ## m2initInstallCommand - the bin/magento setup:install command line for the selected search flags
 ## The db, amqp and admin credentials are the ones the environment's own db and rabbitmq services
 ## are created with; they exist only inside the local project network.
-function m2initInstallCommand () {
+function m2initInstallCommand() {
     local option="" out="bin/magento setup:install"
     local options=(
         --backend-frontname="${M2INIT_ADMIN_FRONTNAME}"
@@ -481,21 +481,21 @@ function m2initInstallCommand () {
 ## configured search engine fails
 ## Requires: ENV_FILE
 ## Sets: USED_FALLBACK
-function m2initSetupMagento () {
+function m2initSetupMagento() {
     local engine="elasticsearch7" search_params="" install_command="" fallback_command=""
     local opensearch_version=""
 
     m2initStep 9 "Installing Magento application..."
 
-    # Determine the search engine from the environment configuration
+    ## Determine the search engine from the environment configuration
     info "Configuring search engine parameters..."
     if grep -q "^ROLL_OPENSEARCH=1" "${ENV_FILE}" 2>/dev/null; then
-        # OpenSearch configuration for Magento 2.4.8+
+        ## OpenSearch configuration for Magento 2.4.8+
         engine="opensearch"
         opensearch_version="$(grep "^OPENSEARCH_VERSION=" "${ENV_FILE}" | cut -d'=' -f2)"
         info "Using OpenSearch ${opensearch_version:-2.19} for Magento 2.4.8+"
     else
-        # Elasticsearch configuration for Magento 2.4.6-2.4.7
+        ## Elasticsearch configuration for Magento 2.4.6-2.4.7
         info "Using Elasticsearch ${ELASTICSEARCH_VERSION}"
     fi
 
@@ -503,7 +503,7 @@ function m2initSetupMagento () {
     search_params="$(m2initSearchEngineParams)"
     install_command="$(m2initInstallCommand)"
 
-    # Install Magento with fallback mechanism
+    ## Install Magento with fallback mechanism
     info "Attempting Magento installation with configured search engine..."
 
     if ! "${ROLL_DIR}/bin/roll" cli bash -c "
@@ -516,7 +516,7 @@ function m2initSetupMagento () {
     "; then
         warning "Primary search engine installation failed, trying fallback to Elasticsearch..."
 
-        # Fallback to Elasticsearch 7
+        ## Fallback to Elasticsearch 7
         m2initSelectSearchOptions elasticsearch7
         fallback_command="$(m2initInstallCommand)"
 
@@ -539,10 +539,10 @@ function m2initSetupMagento () {
 
 ## Phase: install -- configure base URLs, cache settings and developer mode
 ## Requires: ENV_FILE, USED_FALLBACK
-function m2initConfigureMagento () {
+function m2initConfigureMagento() {
     m2initStep 10 "Configuring Magento application..."
 
-    # Configure Magento
+    ## Configure Magento
     "${ROLL_DIR}/bin/roll" cli bash -c "
         set -e
 
@@ -569,7 +569,7 @@ function m2initConfigureMagento () {
         bin/magento cache:disable block_html full_page
     "
 
-    # Configure search engine post-installation for OpenSearch fallback scenarios
+    ## Configure search engine post-installation for OpenSearch fallback scenarios
     if [[ "${USED_FALLBACK}" == "1" ]] && grep -q "^ROLL_OPENSEARCH=1" "${ENV_FILE}" 2>/dev/null; then
         info "Installation used Elasticsearch fallback, but OpenSearch is configured for runtime."
         info "You can configure OpenSearch manually later with:"
@@ -582,7 +582,7 @@ function m2initConfigureMagento () {
 }
 
 ## Phase: install -- run initial indexing
-function m2initReindexMagento () {
+function m2initReindexMagento() {
     m2initStep 11 "Running initial indexing..."
     "${ROLL_DIR}/bin/roll" cli bash -c "
         bin/magento indexer:reindex
@@ -593,18 +593,18 @@ function m2initReindexMagento () {
 }
 
 ## Check if version is 2.4.8 or higher
-function m2initIsMagento248OrHigher () {
+function m2initIsMagento248OrHigher() {
     local version="$1"
     local base_version
 
-    # Extract base version (remove patch info)
+    ## Extract base version (remove patch info)
     if [[ "${version}" =~ ^([0-9]+\.[0-9]+\.[0-9x]+) ]]; then
         base_version="${BASH_REMATCH[1]}"
     else
         base_version="${version}"
     fi
 
-    # Check if version is 2.4.8+ or 2.4.x (which defaults to latest)
+    ## Check if version is 2.4.8+ or 2.4.x (which defaults to latest)
     case "${base_version}" in
         "2.4.x"|"2.4.9"*|"2.4.8"*)
             return 0  # true
@@ -621,7 +621,7 @@ function m2initIsMagento248OrHigher () {
 ## hits Adobe Commerce core issue #39836 (the DuoSecurity provider array handling), so force_providers
 ## is set without --lock-env, the DI container is compiled so the TFA commands exist, and
 ## setup:upgrade runs afterwards; 2.4.6-2.4.7 set the locked provider and the secret directly.
-function m2initCreateAdminUser () {
+function m2initCreateAdminUser() {
     local tfa_heading="" tfa_commands="" credentials_note=""
 
     m2initStep 12 "Creating admin user and configuring 2FA..."
@@ -636,22 +636,22 @@ function m2initCreateAdminUser () {
             echo 'Setting 2FA provider (step 1/4)...'
             bin/magento config:set twofactorauth/general/force_providers google
 
-            # Step 2: Run DI compile to ensure TFA commands are available
+            ## Step 2: Run DI compile to ensure TFA commands are available
             echo 'Compiling DI container (step 2/4)...'
             bin/magento setup:di:compile --quiet
 
-            # Step 3: Set the TFA secret
+            ## Step 3: Set the TFA secret
             echo 'Setting 2FA secret (step 3/4)...'
             bin/magento security:tfa:google:set-secret \"\${ADMIN_USER}\" \"\${TFA_SECRET}\"
 
-            # Step 4: Run setup:upgrade to ensure all configs are applied
+            ## Step 4: Run setup:upgrade to ensure all configs are applied
             echo 'Running setup upgrade (step 4/4)...'
             bin/magento setup:upgrade --keep-generated"
         credentials_note="
 
 Note: This installation used the 2.4.8+ workaround for Adobe Commerce core issue #39836"
     else
-        # Standard 2FA setup for Magento 2.4.6-2.4.7
+        ## Standard 2FA setup for Magento 2.4.6-2.4.7
         tfa_heading="            # Configure 2FA - standard method for 2.4.6-2.4.7
             echo 'Configuring 2FA...'"
         tfa_commands="            bin/magento config:set --lock-env twofactorauth/general/force_providers google
@@ -661,7 +661,7 @@ Note: This installation used the 2.4.8+ workaround for Adobe Commerce core issue
     "${ROLL_DIR}/bin/roll" cli bash -c "
             set -e
 
-            # Generate admin credentials
+            ## Generate admin credentials
             ADMIN_PASS=\"\$(pwgen -n1 16)\"
             ADMIN_USER=admin
 
@@ -688,12 +688,12 @@ ${tfa_commands}
             echo \"2FA Backup Codes:\"
             oathtool -s 30 -w 10 --totp --base32 \"\${TFA_SECRET}\"
 
-            # Generate QR code
+            ## Generate QR code
             segno \"\${OTPAUTH_URL}\" -s 4 -o \"pub/media/\${ADMIN_USER}-totp-qr.png\"
             QR_URL=\"https://app.${PROJECT_NAME}.test/media/\${ADMIN_USER}-totp-qr.png?t=\$(date +%s)\"
             echo \"QR Code URL: \${QR_URL}\"
 
-            # Save credentials to file for user reference
+            ## Save credentials to file for user reference
             cat > /var/www/html/admin-credentials.txt << EOL
 Magento Admin Credentials
 ========================
@@ -716,7 +716,7 @@ EOL
 
 ## Print the final summary shown after a successful run
 ## Requires: USED_FALLBACK
-function m2initPrintSummary () {
+function m2initPrintSummary() {
     local lines=(
         "Magento 2 project '${PROJECT_NAME}' has been successfully created!"
         ""

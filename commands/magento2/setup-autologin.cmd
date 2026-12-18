@@ -10,7 +10,7 @@ LOCALADMIN_PASSWORD="admin123"
 LOCALADMIN_EMAIL="localadmin@roll.test"
 LOCALADMIN_TFA_SECRET="LAJWZZTAI4KAHY7NBS6NOM3BDZK62IPDT3U5ARGXCJ4WVG7PJSG37FC4XODYWV2UNYMQG3LVMEUTIHO52FQGZU4Z462VNWYKPOM23M2YZNWAJW732RTNAVTQ2APUV64BPBJZKT7I4CAT62KLFEP5DZLWINPZ3JVOWJ6CPOAA77RSFK2PAG6YPS4VP55WYX5BPTX4Z7P6EZ4CY"
 
-# Locate and load environment configuration
+## Locate and load environment configuration
 ROLL_ENV_PATH="$(locateEnvPath)" || fatal "Failed to locate environment path"
 loadEnvConfig "${ROLL_ENV_PATH}" || fatal "Failed to load environment configuration"
 assertDockerRunning
@@ -18,7 +18,7 @@ assertDockerRunning
 ## Error handling
 trap 'error "An error occurred."; exit 1' ERR
 
-# Check if the environment type is Magento 2
+## Check if the environment type is Magento 2
 if [[ "${ROLL_ENV_TYPE}" != "magento2" ]]; then
     fatal "This command is only working for Magento 2 projects"
 fi
@@ -28,7 +28,7 @@ if ! "${ROLL_DIR}/bin/roll" magerun > /dev/null 2>&1; then
     fatal "n98-magerun2 is not installed."
 fi
 
-# Check and create the autologin admin if it doesn't exist
+## Check and create the autologin admin if it doesn't exist
 LOCALADMIN_EXISTS=$("${ROLL_DIR}/bin/roll" magerun admin:user:list | grep "${LOCALADMIN_USER}" || echo '')
 if [[ -z "${LOCALADMIN_EXISTS}" ]]; then
     info "Setup user account ${LOCALADMIN_USER}..."
@@ -37,7 +37,7 @@ if [[ -z "${LOCALADMIN_EXISTS}" ]]; then
     fi
 fi
 
-# TFA Module check and configuration
+## TFA Module check and configuration
 TFA_MODULE_ENABLED=$("${ROLL_DIR}/bin/roll" magento module:status --enabled | grep Magento_TwoFactorAuth || echo '')
 if [[ -n "${TFA_MODULE_ENABLED}" ]]; then
     FORCE_TFA_PROVIDER_EXISTS=$("${ROLL_DIR}/bin/roll" magento config:show twofactorauth/general/force_providers | grep "google" || echo '')
@@ -53,7 +53,7 @@ if [[ -n "${TFA_MODULE_ENABLED}" ]]; then
     fi
 fi
 
-# Final instructions
+## Final instructions
 boxsuccess "Operation Completed Successfully!" \
 "" \
 "Next Steps:" \

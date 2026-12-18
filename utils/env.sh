@@ -7,7 +7,7 @@
 ## a sub-stack uses to share its parent's file, prints the directory of the link's target, a
 ## relative target being resolved from the directory that holds the link. The walk itself forks
 ## nothing: every command calls this, and every nested roll call does again.
-function locateEnvPath () {
+function locateEnvPath() {
     local env_path line has_name has_type link_target
     env_path="$(pwd -P)"
 
@@ -47,7 +47,7 @@ function locateEnvPath () {
 ## loadEnvConfig <project path>
 ## Load the project's configuration (loadRollConfig in utils/config.sh) and export ROLL_ENV_PATH, so
 ## docker compose and nested roll calls see the same project.
-function loadEnvConfig () {
+function loadEnvConfig() {
     local env_path="${1}"
 
     if ! loadRollConfig "${env_path}"; then
@@ -76,7 +76,7 @@ function renderEnvType() {
 }
 
 ## Print the init.env template for ROLL_ENV_TYPE; a user or project template wins over the built-in one.
-function fetchEnvInitFile () {
+function fetchEnvInitFile() {
     local env_init_path="" candidate=""
 
     for candidate in \
@@ -92,7 +92,7 @@ function fetchEnvInitFile () {
     echo "${env_init_path}"
 }
 
-function fetchValidEnvTypes () {
+function fetchValidEnvTypes() {
     echo $(
         ls -1 "${ROLL_DIR}/environments/"*/*".base.yml" \
             | sed -E "s#^${ROLL_DIR}/environments/##" \
@@ -100,14 +100,14 @@ function fetchValidEnvTypes () {
     )
 }
 
-function assertValidEnvType () {
+function assertValidEnvType() {
     if [[ ! -f "${ROLL_DIR}/environments/${ROLL_ENV_TYPE}/${ROLL_ENV_TYPE}.base.yml" ]]; then
         error "Invalid environment type \"${ROLL_ENV_TYPE}\" specified."
         return 1
     fi
 }
 
-function appendEnvPartialIfExists () {
+function appendEnvPartialIfExists() {
     local partial_name="${1}"
     local partial_path=""
     local partial_dir=""
@@ -120,8 +120,8 @@ function appendEnvPartialIfExists () {
         "${ROLL_HOME_DIR}/environments/${ROLL_ENV_TYPE}"
     )
 
-    # WSL2 is Linux, so it also needs the .linux.yml fragments; a future
-    # .wsl.yml fragment is layered last so it can override the linux one.
+    ## WSL2 is Linux, so it also needs the .linux.yml fragments; a future
+    ## .wsl.yml fragment is layered last so it can override the linux one.
     local suffixes=("base" "${ROLL_ENV_SUBT}")
     if [[ "${ROLL_ENV_SUBT}" == "wsl" ]]; then
         suffixes=("base" "linux" "wsl")

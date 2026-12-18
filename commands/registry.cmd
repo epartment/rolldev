@@ -43,7 +43,7 @@ fi
 ## Sub-command execution
 case "${ROLL_PARAMS[0]}" in
     list)
-        # List all available commands
+        ## List all available commands
         filter="${ROLL_PARAMS[1]:-}"
         category="${ROLL_PARAMS[2]:-}"
 
@@ -87,9 +87,9 @@ case "${ROLL_PARAMS[0]}" in
             listRegisteredCommands
         fi
         ;;
-        
+
     categories)
-        # List commands organized by category
+        ## List commands organized by category
         category="${ROLL_PARAMS[1]:-}"
 
         if [[ -n "$category" ]]; then
@@ -99,21 +99,21 @@ case "${ROLL_PARAMS[0]}" in
             listCommandsByCategory
         fi
         ;;
-        
+
     info)
-        # Show detailed information about a specific command
+        ## Show detailed information about a specific command
         if [[ ${#ROLL_PARAMS[@]} -lt 2 ]]; then
             fatal "Usage: roll registry info <command>"
         fi
-        
+
         command="${ROLL_PARAMS[1]}"
-        
+
         initializeRegistry
-        
+
         if ! isCommandRegistered "$command"; then
             fatal "Command '$command' not found in registry"
         fi
-        
+
         printf "\033[33m%s\033[0m\n" "Command Information: $command"
         echo "  Path:        $(getCommandInfo "$command" "path")"
         echo "  Help File:   $(getCommandInfo "$command" "help")"
@@ -121,56 +121,56 @@ case "${ROLL_PARAMS[0]}" in
         echo "  Priority:    $(getCommandInfo "$command" "priority")"
         echo "  Description: $(getCommandInfo "$command" "description")"
         ;;
-        
+
     search)
-        # Search for commands by name or description
+        ## Search for commands by name or description
         if [[ ${#ROLL_PARAMS[@]} -lt 2 ]]; then
             fatal "Usage: roll registry search <pattern>"
         fi
-        
+
         pattern="${ROLL_PARAMS[1]}"
 
         loadRegistryMetadata
 
         printf "\033[33m%s\033[0m\n" "Searching for commands matching: '$pattern'"
         echo ""
-        
+
         found=0
         i=0
         while [[ $i -lt ${#ROLL_REGISTRY_COMMANDS[@]} ]]; do
             command="${ROLL_REGISTRY_COMMANDS[$i]}"
             description="${ROLL_REGISTRY_DESCRIPTIONS[$i]}"
             category="${ROLL_REGISTRY_CATEGORIES[$i]}"
-            
+
             if [[ "$command" =~ $pattern ]] || [[ "$description" =~ $pattern ]]; then
                 printf "  %-20s %-10s %s\n" "$command" "[$category]" "$description"
                 found=1
             fi
             i=$((i + 1))
         done
-        
+
         if [[ $found -eq 0 ]]; then
             info "No commands found matching '$pattern'"
         fi
         ;;
-        
+
     stats)
-        # Display registry statistics
+        ## Display registry statistics
         showRegistryStats
         ;;
-        
+
     refresh)
-        # Refresh the command registry
+        ## Refresh the command registry
         info "Refreshing command registry..."
         refreshRegistry
         success "Command registry refreshed"
         showRegistryStats
         ;;
-        
+
     export)
-        # Export command list in various formats
+        ## Export command list in various formats
         format="${ROLL_PARAMS[1]:-simple}"
-        
+
         case "$format" in
             json|csv|simple)
                 exportCommands "$format"
@@ -180,47 +180,47 @@ case "${ROLL_PARAMS[0]}" in
                 ;;
         esac
         ;;
-        
+
     validate)
-        # Validate registry integrity
+        ## Validate registry integrity
         initializeRegistry
-        
+
         info "Validating command registry integrity..."
-        
+
         errors=0
         i=0
         while [[ $i -lt ${#ROLL_REGISTRY_COMMANDS[@]} ]]; do
             command="${ROLL_REGISTRY_COMMANDS[$i]}"
             cmd_path="${ROLL_REGISTRY_PATHS[$i]}"
             help_path="${ROLL_REGISTRY_HELP_PATHS[$i]}"
-            
-            # Check if command file exists
+
+            ## Check if command file exists
             if [[ ! -f "$cmd_path" ]]; then
                 error "Command file missing: $cmd_path (for command: $command)"
                 errors=$((errors + 1))
             fi
-            
-            # Check if help file exists (warning only)
+
+            ## Check if help file exists (warning only)
             if [[ ! -f "$help_path" ]]; then
                 warning "Help file missing: $help_path (for command: $command)"
             fi
-            
+
             i=$((i + 1))
         done
-        
+
         if [[ $errors -eq 0 ]]; then
             success "Registry validation passed"
         else
             fatal "Registry validation failed with $errors errors"
         fi
         ;;
-        
+
     paths)
-        # Show command search paths and their priorities
+        ## Show command search paths and their priorities
         showRegistryPaths
         ;;
-        
+
     *)
         fatal "Unknown registry command: ${ROLL_PARAMS[0]}. Available commands: list, categories, info, search, stats, refresh, export, validate, paths"
         ;;
-esac 
+esac

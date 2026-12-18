@@ -5,7 +5,7 @@
 ## Compatible with Bash 3.2+ (macOS default)
 ## Cross-platform: Linux, macOS, WSL
 
-# Configuration cache using simple arrays instead of associative arrays for Bash 3.2 compatibility
+## Configuration cache using simple arrays instead of associative arrays for Bash 3.2 compatibility
 ROLL_CONFIG_CACHE_KEYS=()
 ROLL_CONFIG_CACHE_VALUES=()
 ROLL_CONFIG_LOADED_FILES=()
@@ -14,19 +14,19 @@ ROLL_CONFIG_LOADED_FILES=()
 ## without a configuration load falls back to this name rather than repeating the literal.
 ROLL_IMAGE_REPOSITORY_DEFAULT="ghcr.io/epartment/roll"
 
-# Configuration schema using indexed arrays
+## Configuration schema using indexed arrays
 ROLL_CONFIG_SCHEMA_KEYS=()
 ROLL_CONFIG_SCHEMA_VALUES=()
 
-# Which config file each key came from. Global config (~/.roll/.env{,.roll}) is loaded into the same
-# cache as the project's .env.roll, so the resolved value alone cannot answer "did THIS project pin
-# this?" - the version-pin checks below need the origin, not the value.
+## Which config file each key came from. Global config (~/.roll/.env{,.roll}) is loaded into the same
+## cache as the project's .env.roll, so the resolved value alone cannot answer "did THIS project pin
+## this?" - the version-pin checks below need the origin, not the value.
 ROLL_GLOBAL_CONFIG_KEYS=()
 ROLL_GLOBAL_CONFIG_VALUES=()
 ROLL_PROJECT_CONFIG_KEYS=()
 
-# The project directory whose configuration is loaded, empty until a load has succeeded, and the
-# variables postProcessConfig exported itself. resetRollConfig uses both to undo a load.
+## The project directory whose configuration is loaded, empty until a load has succeeded, and the
+## variables postProcessConfig exported itself. resetRollConfig uses both to undo a load.
 ROLL_CONFIG_LOADED_PATH=""
 ROLL_CONFIG_DERIVED_KEYS=()
 
@@ -73,19 +73,19 @@ function isFileLoaded() {
     return 1
 }
 
-# Initialize configuration schema
+## Initialize configuration schema
 function initConfigSchema() {
-    # Skip if already initialized
+    ## Skip if already initialized
     if [[ ${#ROLL_CONFIG_SCHEMA_KEYS[@]} -gt 0 ]]; then
         return 0
     fi
-    
-    # Core Roll configuration
+
+    ## Core Roll configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_NAME); ROLL_CONFIG_SCHEMA_VALUES+=("string:required")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_TYPE); ROLL_CONFIG_SCHEMA_VALUES+=("string:required")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_SUBT); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
-    
-    # Service toggles (boolean with defaults)
+
+    ## Service toggles (boolean with defaults)
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_NGINX); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:1")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_DB); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:1")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_REDIS); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:1")
@@ -114,27 +114,27 @@ function initConfigSchema() {
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ALLURE); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:0")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_MAGEPACK); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:0")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_INCLUDE_GIT); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:0")
-    
-    # Traefik configuration
+
+    ## Traefik configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(TRAEFIK_DOMAIN); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(TRAEFIK_SUBDOMAIN); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(TRAEFIK_LISTEN); ROLL_CONFIG_SCHEMA_VALUES+=("string:127.0.0.1")
-    
-    # PHP configuration
+
+    ## PHP configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(PHP_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(PHP_XDEBUG_3); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:1")
     ROLL_CONFIG_SCHEMA_KEYS+=(PHP_MEMORY_LIMIT); ROLL_CONFIG_SCHEMA_VALUES+=("string:2G")
-    
-    # Composer configuration
+
+    ## Composer configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(COMPOSER_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
-    
-    # Database configuration
+
+    ## Database configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(DB_DISTRIBUTION); ROLL_CONFIG_SCHEMA_VALUES+=("string:mariadb")
     ROLL_CONFIG_SCHEMA_KEYS+=(DB_DISTRIBUTION_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(MYSQL_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(MARIADB_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
-    
-    # Service version configurations
+
+    ## Service version configurations
     ROLL_CONFIG_SCHEMA_KEYS+=(ELASTICSEARCH_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(ELASTICSEARCH_JAVA_OPTS); ROLL_CONFIG_SCHEMA_VALUES+=("string:-Xms64m -Xmx512m")
     ROLL_CONFIG_SCHEMA_KEYS+=(RABBITMQ_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
@@ -148,36 +148,36 @@ function initConfigSchema() {
     ROLL_CONFIG_SCHEMA_KEYS+=(NGINX_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(MAGEPACK_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_SELENIUM_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
-    
-    # Node configuration
+
+    ## Node configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(NODE_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
-    # Both are read by `roll theme`. Optional rather than defaulted on purpose: an unset
-    # ROLL_YARN_INSTEAD_OF_GULP means "decide per theme", which a 0/1 default would destroy.
+    ## Both are read by `roll theme`. Optional rather than defaulted on purpose: an unset
+    ## ROLL_YARN_INSTEAD_OF_GULP means "decide per theme", which a 0/1 default would destroy.
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_NODE_PACKAGE_MANAGER); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_YARN_INSTEAD_OF_GULP); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
-    
-    # Nginx configuration
+
+    ## Nginx configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(NGINX_TEMPLATE); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(NGINX_PUBLIC); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
-    
-    # Magento specific
+
+    ## Magento specific
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ADMIN_AUTOLOGIN); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:0")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_MAGENTO_STATIC_CACHING); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:0")
-    
-    # Environment paths and directories
+
+    ## Environment paths and directories
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_WEB_ROOT); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_SYNC_IGNORE); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_CHOWN_DIR_LIST); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
-    
-    # Extensions and customizations
+
+    ## Extensions and customizations
     ROLL_CONFIG_SCHEMA_KEYS+=(ADD_PHP_EXT); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
-    
-    # New Relic configuration
+
+    ## New Relic configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_NEWRELIC); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:0")
     ROLL_CONFIG_SCHEMA_KEYS+=(NEWRELIC_LICENSE_KEY); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(NEWRELIC_APP_NAME); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
-    
-    # Container configuration
+
+    ## Container configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_SHELL_CONTAINER); ROLL_CONFIG_SCHEMA_VALUES+=("string:php-fpm")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_SHELL_COMMAND); ROLL_CONFIG_SCHEMA_VALUES+=("string:bash")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_SHELL_DEBUG_CONTAINER); ROLL_CONFIG_SCHEMA_VALUES+=("string:php-debug")
@@ -195,17 +195,17 @@ function initConfigSchema() {
     ROLL_CONFIG_SCHEMA_KEYS+=(USE_SHELL); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_TAG_CACHE_TTL); ROLL_CONFIG_SCHEMA_VALUES+=("integer:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_ENV_INIT_FORCE); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:optional")
-    
-    # Global service configuration
+
+    ## Global service configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_SERVICE_STARTPAGE); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:1")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_SERVICE_PORTAINER); ROLL_CONFIG_SCHEMA_VALUES+=("boolean:1")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_SERVICE_DOMAIN); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
-    
-    # XDebug configuration
+
+    ## XDebug configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(XDEBUG_CONNECT_BACK_HOST); ROLL_CONFIG_SCHEMA_VALUES+=("string:optional")
     ROLL_CONFIG_SCHEMA_KEYS+=(XDEBUG_VERSION); ROLL_CONFIG_SCHEMA_VALUES+=("string:debug")
-    
-    # System configuration
+
+    ## System configuration
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_RESTART_POLICY); ROLL_CONFIG_SCHEMA_VALUES+=("string:always")
     ROLL_CONFIG_SCHEMA_KEYS+=(ROLL_IMAGE_REPOSITORY); ROLL_CONFIG_SCHEMA_VALUES+=("string:${ROLL_IMAGE_REPOSITORY_DEFAULT}")
 }
@@ -226,17 +226,17 @@ function validateConfigValue() {
     local value="$2"
     getSchema "$key"
     local schema="$ROLL_SCHEMA"
-    
+
     if [[ -z "$schema" ]]; then
-        # Unknown configuration key - allow but advise. A key roll does not know is a property of
-        # the project's committed .env.roll, so only a developer can resolve it.
+        ## Unknown configuration key - allow but advise. A key roll does not know is a property of
+        ## the project's committed .env.roll, so only a developer can resolve it.
         advisory "Unknown configuration key: $key"
         return 0
     fi
-    
+
     local type="${schema%%:*}"
     local constraint="${schema##*:}"
-    
+
     case "$type" in
         boolean)
             if [[ "$value" != "0" && "$value" != "1" ]]; then
@@ -260,7 +260,7 @@ function validateConfigValue() {
             fi
             ;;
     esac
-    
+
     return 0
 }
 
@@ -269,20 +269,20 @@ function setConfigDefault() {
     local key="$1"
     getSchema "$key"
     local schema="$ROLL_SCHEMA"
-    
+
     if [[ -z "$schema" ]]; then
         return 0
     fi
-    
+
     local constraint="${schema##*:}"
-    
-    # Skip if already set or no default available
+
+    ## Skip if already set or no default available
     findConfigIndex "$key"
     if [[ $ROLL_CONFIG_INDEX -ge 0 || "$constraint" == "required" || "$constraint" == "optional" ]]; then
         return 0
     fi
-    
-    # Set default value
+
+    ## Set default value
     ROLL_CONFIG_CACHE_KEYS+=("$key")
     ROLL_CONFIG_CACHE_VALUES+=("$constraint")
     export "$key"="$constraint"
@@ -329,47 +329,47 @@ function loadConfigFromFile() {
     local config_file="$1"
     local validate_only="${2:-false}"
     local source_label="${3:-}"
-    
+
     if [[ ! -f "$config_file" ]]; then
         error "Configuration file not found: $config_file"
         return 1
     fi
-    
-    # Check if already loaded
+
+    ## Check if already loaded
     if isFileLoaded "$config_file" && [[ "$validate_only" == "false" ]]; then
         return 0
     fi
-    
+
     local line_num=0
     local errors=0
     local line
-    
+
     while IFS= read -r line || [[ -n "$line" ]]; do
         line_num=$((line_num + 1))
         line="${line%$'\r'}"
-        
-        # Skip empty lines and comments
+
+        ## Skip empty lines and comments
         [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
-        
+
         if parseConfigLine "$line"; then
             local key="${ROLL_CONFIG_LINE_KEY}"
             local value="${ROLL_CONFIG_LINE_VALUE}"
-            
-            # Validate configuration
+
+            ## Validate configuration
             if ! validateConfigValue "$key" "$value"; then
                 error "Invalid configuration at $config_file:$line_num"
                 errors=$((errors + 1))
                 continue
             fi
-            
-            # Store in cache and export if not validation-only
+
+            ## Store in cache and export if not validation-only
             if [[ "$validate_only" == "false" ]]; then
                 findConfigIndex "$key"
                 if [[ $ROLL_CONFIG_INDEX -ge 0 ]]; then
-                    # Update existing
+                    ## Update existing
                     ROLL_CONFIG_CACHE_VALUES[$ROLL_CONFIG_INDEX]="$value"
                 else
-                    # Add new
+                    ## Add new
                     ROLL_CONFIG_CACHE_KEYS+=("$key")
                     ROLL_CONFIG_CACHE_VALUES+=("$value")
                 fi
@@ -385,53 +385,53 @@ function loadConfigFromFile() {
                         ;;
                 esac
             fi
-            
+
         elif [[ "$line" =~ ^[[:space:]]*[^=]+$ ]]; then
             warning "Invalid configuration line at $config_file:$line_num: $line"
         fi
-        
+
     done < "$config_file"
-    
+
     if [[ $errors -gt 0 ]]; then
         return 1
     fi
-    
-    # Mark as loaded
+
+    ## Mark as loaded
     if [[ "$validate_only" == "false" ]]; then
         ROLL_CONFIG_LOADED_FILES+=("$config_file")
     fi
-    
+
     return 0
 }
 
 ## Load Roll environment configuration
 function loadRollConfig() {
     local config_path="$1"
-    
+
     if [[ -z "$config_path" ]]; then
         config_path="$(locateEnvPath 2>/dev/null)" || {
             error "Could not locate environment configuration"
             return 1
         }
     fi
-    
+
     local config_file="$config_path/.env.roll"
 
-    # A repeat load of the same project is a no-op. Loading it again would find every file already
-    # read, so the record of what the project pins would stay empty and the version-pin fallbacks
-    # would overwrite the pinned versions. A caller that rewrote .env.roll calls resetRollConfig first.
+    ## A repeat load of the same project is a no-op. Loading it again would find every file already
+    ## read, so the record of what the project pins would stay empty and the version-pin fallbacks
+    ## would overwrite the pinned versions. A caller that rewrote .env.roll calls resetRollConfig first.
     if [[ -n "${ROLL_CONFIG_LOADED_PATH}" && "${ROLL_CONFIG_LOADED_PATH}" == "$config_path" ]]; then
         return 0
     fi
     resetRollConfig
 
-    # Initialize schema if not done
+    ## Initialize schema if not done
     initConfigSchema
 
-    # Load global configuration first from ROLL_HOME_DIR
+    ## Load global configuration first from ROLL_HOME_DIR
     local global_config_loaded=0
-    
-    # Check for new-style global config file
+
+    ## Check for new-style global config file
     if [[ -f "${ROLL_HOME_DIR}/.env.roll" ]]; then
         if loadConfigFromFile "${ROLL_HOME_DIR}/.env.roll" "false" "global"; then
             global_config_loaded=1
@@ -439,8 +439,8 @@ function loadRollConfig() {
             warning "Failed to load global configuration from ${ROLL_HOME_DIR}/.env.roll"
         fi
     fi
-    
-    # Check for legacy global config file
+
+    ## Check for legacy global config file
     if [[ -f "${ROLL_HOME_DIR}/.env" ]]; then
         if loadConfigFromFile "${ROLL_HOME_DIR}/.env" "false" "global"; then
             global_config_loaded=1
@@ -448,21 +448,21 @@ function loadRollConfig() {
             warning "Failed to load global configuration from ${ROLL_HOME_DIR}/.env"
         fi
     fi
-    
-    # Load project-specific configuration (this will override global settings)
+
+    ## Load project-specific configuration (this will override global settings)
     if ! loadConfigFromFile "$config_file" "false" "project"; then
         return 1
     fi
-    
-    # Set OS-specific defaults
+
+    ## Set OS-specific defaults
     case "${OSTYPE:-undefined}" in
         darwin*)
             setConfigValue "ROLL_ENV_SUBT" "darwin"
             ;;
         linux*)
             setConfigValue "ROLL_ENV_SUBT" "linux"
-            
-            # Check for WSL
+
+            ## Check for WSL
             if grep -sqi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
                 setConfigValue "ROLL_ENV_SUBT" "wsl"
             fi
@@ -472,32 +472,32 @@ function loadRollConfig() {
             return 1
             ;;
     esac
-    
-    # Set system-specific exports
+
+    ## Set system-specific exports
     export USER_ID="${UID}"
     export GROUP_ID="$(id -g)"
     export OSTYPE
-    
-    # Validate environment type before anything derives from it
+
+    ## Validate environment type before anything derives from it
     if ! assertValidEnvType; then
         return 1
     fi
-    
-    # Environment-type defaults first: they must see the variables still unset, so they can fill in
-    # what this type needs without overriding what the project explicitly configured.
+
+    ## Environment-type defaults first: they must see the variables still unset, so they can fill in
+    ## what this type needs without overriding what the project explicitly configured.
     applyEnvTypeDefaults
-    
-    # Schema literals fill whatever nothing else has set by now
+
+    ## Schema literals fill whatever nothing else has set by now
     local i=0
     while [[ $i -lt ${#ROLL_CONFIG_SCHEMA_KEYS[@]} ]]; do
         setConfigDefault "${ROLL_CONFIG_SCHEMA_KEYS[$i]}"
         i=$((i + 1))
     done
-    
-    # Warn about unpinned versions of enabled services and fall back to the recommended value
+
+    ## Warn about unpinned versions of enabled services and fall back to the recommended value
     applyVersionPinFallbacks
-    
-    # Derived values last, once every input has its final value
+
+    ## Derived values last, once every input has its final value
     postProcessConfig
 
     ROLL_CONFIG_LOADED_PATH="$config_path"
@@ -537,13 +537,13 @@ function resetRollConfig() {
 function setConfigValue() {
     local key="$1"
     local value="$2"
-    
+
     findConfigIndex "$key"
     if [[ $ROLL_CONFIG_INDEX -ge 0 ]]; then
-        # Update existing
+        ## Update existing
         ROLL_CONFIG_CACHE_VALUES[$ROLL_CONFIG_INDEX]="$value"
     else
-        # Add new
+        ## Add new
         ROLL_CONFIG_CACHE_KEYS+=("$key")
         ROLL_CONFIG_CACHE_VALUES+=("$value")
     fi
@@ -734,13 +734,13 @@ function getLegacyDefaultVersion() {
         RABBITMQ_VERSION) echo "3.11" ;;
         REDIS_VERSION) echo "7.0" ;;
         DRAGONFLY_VERSION) echo "latest" ;;
-        # Valkey has no history to preserve: it was added in this form, so an unpinned project gets
-        # the newest major the images repository publishes
+        ## Valkey has no history to preserve: it was added in this form, so an unpinned project gets
+        ## the newest major the images repository publishes
         VALKEY_VERSION) echo "9" ;;
         VARNISH_VERSION) echo "7.0" ;;
         OPENSEARCH_VERSION) echo "2.5" ;;
-        # the mongodb fragment interpolated MONGODB_VERSION, a key the schema never defined, so
-        # its own ":-7" literal is what actually ran - not the schema's unused 6.0
+        ## the mongodb fragment interpolated MONGODB_VERSION, a key the schema never defined, so
+        ## its own ":-7" literal is what actually ran - not the schema's unused 6.0
         MONGO_VERSION) echo "7" ;;
         NGINX_VERSION) echo "1.27" ;;
         MAGEPACK_VERSION) echo "2.3" ;;
@@ -909,46 +909,46 @@ function exportDerived() {
 function postProcessConfig() {
     local nginx_template=""
 
-    # Set PHP variant based on environment type
+    ## Set PHP variant based on environment type
     if [[ "${ROLL_ENV_TYPE}" =~ ^magento ]] || [[ "${ROLL_ENV_TYPE}" =~ ^wordpress ]]; then
         exportDerived ROLL_SVC_PHP_VARIANT "-${ROLL_ENV_TYPE}"
     fi
 
-    # Set Node.js variant
+    ## Set Node.js variant
     if [[ "${NODE_VERSION}" != "0" ]]; then
         exportDerived ROLL_SVC_PHP_NODE "-node${NODE_VERSION}"
     fi
 
-    # XDebug version configuration
+    ## XDebug version configuration
     if [[ "${PHP_XDEBUG_3}" == "1" ]]; then
         exportDerived XDEBUG_VERSION "xdebug3"
     else
         exportDerived XDEBUG_VERSION "debug"
     fi
 
-    # WSL XDebug host configuration
+    ## WSL XDebug host configuration
     if [[ "${ROLL_ENV_SUBT}" == "wsl" && -z "${XDEBUG_CONNECT_BACK_HOST}" ]]; then
         exportDerived XDEBUG_CONNECT_BACK_HOST "host.docker.internal"
     fi
 
-    # On Linux the host agent socket is mounted at /run/host-services/ssh-auth.sock
-    # (php-fpm.linux.yml). The php-fpm entrypoint gives www-data the host uid, and when SSH_AUTH_SOCK
-    # points anywhere else it starts a socat proxy there, owned by www-data. A host uid of 1000 can
-    # use the mounted socket directly; every other uid, and WSL, goes through the proxy at the
-    # fragment's default, /tmp/ssh-auth.sock.
+    ## On Linux the host agent socket is mounted at /run/host-services/ssh-auth.sock
+    ## (php-fpm.linux.yml). The php-fpm entrypoint gives www-data the host uid, and when SSH_AUTH_SOCK
+    ## points anywhere else it starts a socat proxy there, owned by www-data. A host uid of 1000 can
+    ## use the mounted socket directly; every other uid, and WSL, goes through the proxy at the
+    ## fragment's default, /tmp/ssh-auth.sock.
     if [[ "${ROLL_ENV_SUBT}" == "linux" && "${USER_ID}" == "1000" ]]; then
         exportDerived SSH_AUTH_SOCK_PATH_ENV "/run/host-services/ssh-auth.sock"
     fi
 
-    # Bash history and SSH directories. Always exported, even when empty: the compose fragments
-    # interpolate it unconditionally, and an unset variable makes docker compose warn.
+    ## Bash history and SSH directories. Always exported, even when empty: the compose fragments
+    ## interpolate it unconditionally, and an unset variable makes docker compose warn.
     if [[ "${ROLL_ENV_TYPE}" != "local" ]]; then
         exportDerived CHOWN_DIR_LIST "/bash_history /home/www-data/.ssh ${ROLL_CHOWN_DIR_LIST:-}"
     else
         exportDerived CHOWN_DIR_LIST ""
     fi
 
-    # Magento 1 specific configuration
+    ## Magento 1 specific configuration
     if [[ "${ROLL_ENV_TYPE}" == "magento1" ]]; then
         if [[ -f "${ROLL_ENV_PATH}/.modman/.basedir" ]]; then
             exportDerived NGINX_PUBLIC "/$(cat "${ROLL_ENV_PATH}/.modman/.basedir")"
@@ -961,7 +961,7 @@ function postProcessConfig() {
         fi
     fi
 
-    # Magento 2 specific configuration
+    ## Magento 2 specific configuration
     if [[ "${ROLL_ENV_TYPE}" == "magento2" ]]; then
         if [[ "${ROLL_MAGENTO_STATIC_CACHING}" == "1" ]]; then
             if [[ "${ROLL_ADMIN_AUTOLOGIN}" == "1" ]]; then
@@ -978,8 +978,8 @@ function postProcessConfig() {
         fi
     fi
 
-    # A template the project or the caller set wins. The compose fragments interpolate both for
-    # every environment type, so they stay defined even when nothing derived a value.
+    ## A template the project or the caller set wins. The compose fragments interpolate both for
+    ## every environment type, so they stay defined even when nothing derived a value.
     if [[ -z "${NGINX_TEMPLATE:-}" ]]; then
         exportDerived NGINX_TEMPLATE "${nginx_template}"
     fi
@@ -991,14 +991,14 @@ function postProcessConfig() {
 ## Validate configuration file without loading
 function validateConfig() {
     local config_file="$1"
-    
+
     if [[ -z "$config_file" ]]; then
         config_file="$(locateEnvPath)/.env.roll"
     fi
-    
-    # Initialize schema if not done
+
+    ## Initialize schema if not done
     initConfigSchema
-    
+
     loadConfigFromFile "$config_file" "true"
 }
 
@@ -1006,7 +1006,7 @@ function validateConfig() {
 function getConfig() {
     local key="$1"
     local default_value="$2"
-    
+
     findConfigIndex "$key"
     if [[ $ROLL_CONFIG_INDEX -ge 0 ]]; then
         echo "${ROLL_CONFIG_CACHE_VALUES[$ROLL_CONFIG_INDEX]}"
@@ -1020,12 +1020,12 @@ function getConfig() {
 ## Display configuration summary
 function showConfig() {
     local filter="${1:-}"
-    
+
     printf '\033[33m%s\033[0m\n' "Roll Configuration:"
     echo "Environment: ${ROLL_ENV_NAME:-<not set>} (${ROLL_ENV_TYPE:-<not set>})"
     echo "Platform: ${ROLL_ENV_SUBT:-<not set>}"
-    
-    # Show loaded configuration files
+
+    ## Show loaded configuration files
     if [[ ${#ROLL_CONFIG_LOADED_FILES[@]} -gt 0 ]]; then
         echo ""
         printf '\033[33m%s\033[0m\n' "Loaded configuration files:"
@@ -1038,19 +1038,19 @@ function showConfig() {
             fi
         done
     fi
-    
+
     echo ""
-    
+
     local i=0
     while [[ $i -lt ${#ROLL_CONFIG_CACHE_KEYS[@]} ]]; do
         local key="${ROLL_CONFIG_CACHE_KEYS[$i]}"
         local value="${ROLL_CONFIG_CACHE_VALUES[$i]}"
-        
+
         if [[ -n "$filter" && ! "$key" =~ $filter ]]; then
             i=$((i + 1))
             continue
         fi
-        
+
         printf "  %-30s = %s\n" "$key" "$value"
         i=$((i + 1))
     done
@@ -1074,26 +1074,26 @@ function inMemoryStoreToggleIsUnique() {
 ## Check for configuration conflicts
 function checkConfigConflicts() {
     local errors=0
-    
-    # Redis, Dragonfly and Valkey all provide the one `redis` service
+
+    ## Redis, Dragonfly and Valkey all provide the one `redis` service
     if ! inMemoryStoreToggleIsUnique "$(getConfig ROLL_REDIS 0)" "$(getConfig ROLL_DRAGONFLY 0)" "$(getConfig ROLL_VALKEY 0)"; then
         error "Configuration conflict: at most one of ROLL_REDIS, ROLL_DRAGONFLY and ROLL_VALKEY can be enabled"
         errors=$((errors + 1))
     fi
-    
-    # Environment type specific validations
+
+    ## Environment type specific validations
     if [[ "${ROLL_ENV_TYPE}" == "magento2" ]]; then
         if [[ "$(getConfig ROLL_ELASTICSEARCH 0)" == "1" && "$(getConfig ROLL_OPENSEARCH 0)" == "1" ]]; then
             warning "Both Elasticsearch and OpenSearch are enabled - this may cause conflicts"
         fi
     fi
-    
-    # Database distribution validation
+
+    ## Database distribution validation
     local db_dist="$(getConfig DB_DISTRIBUTION mariadb)"
     if [[ "$db_dist" != "mysql" && "$db_dist" != "mariadb" ]]; then
         error "DB_DISTRIBUTION must be either 'mysql' or 'mariadb', got: $db_dist"
         errors=$((errors + 1))
     fi
-    
+
     [[ $errors -eq 0 ]]
 }

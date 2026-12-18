@@ -43,31 +43,31 @@ function assertImageService() {
 case "${ROLL_PARAMS[0]}" in
     show)
         requireProjectConfig
-        
-        # Filter configuration if specified
+
+        ## Filter configuration if specified
         filter="${ROLL_PARAMS[1]:-}"
         showConfig "$filter"
         ;;
-        
+
     validate)
         config_file="${ROLL_PARAMS[1]:-}"
-        
+
         if [[ -z "$config_file" ]]; then
             ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)" \
                 || fatal "No configuration file specified and not in a Roll project directory"
             config_file="${ROLL_ENV_PATH}/.env.roll"
         fi
-        
+
         if [[ ! -f "$config_file" ]]; then
             fatal "Configuration file not found: $config_file"
         fi
-        
+
         info "Validating configuration: $config_file"
-        
+
         if validateConfig "$config_file"; then
             success "Configuration is valid"
-            
-            # Also check for conflicts if we can load the config
+
+            ## Also check for conflicts if we can load the config
             if loadRollConfig "$(dirname "$config_file")" >/dev/null 2>&1; then
                 if checkConfigConflicts; then
                     success "No configuration conflicts detected"
@@ -79,23 +79,23 @@ case "${ROLL_PARAMS[0]}" in
             fatal "Configuration validation failed"
         fi
         ;;
-        
+
     conflicts)
         requireProjectConfig
-        
+
         info "Checking for configuration conflicts..."
-        
+
         if checkConfigConflicts; then
             success "No configuration conflicts detected"
         else
             fatal "Configuration conflicts detected (see above)"
         fi
         ;;
-        
+
     schema)
-        # Display configuration schema
+        ## Display configuration schema
         initConfigSchema
-        
+
         printf '\033[33m%s\033[0m\n\n' "Roll Configuration Schema:"
         printSchemaGroup "Core Configuration" '^ROLL_ENV_(NAME|TYPE|SUBT)$'
         echo ""
@@ -113,23 +113,23 @@ case "${ROLL_PARAMS[0]}" in
         echo ""
         printSchemaGroup "Traefik/Network Configuration" '^TRAEFIK_'
         ;;
-        
+
     set)
         if [[ ${#ROLL_PARAMS[@]} -lt 3 ]]; then
             fatal "Usage: roll config set <key> <value>"
         fi
-        
+
         key="${ROLL_PARAMS[1]}"
         value="${ROLL_PARAMS[2]}"
-        
-        # Validate the configuration value
+
+        ## Validate the configuration value
         initConfigSchema
         if ! validateConfigValue "$key" "$value"; then
             fatal "Invalid value for $key: $value"
         fi
-        
+
         requireProject
-        
+
         ## Backs up, then rewrites the key in place, uncomments a commented one, or appends it -
         ## see writeEnvRollValue in utils/config.sh
         writeEnvRollValue "$config_file" "$key" "$value" || exit 1
@@ -137,25 +137,25 @@ case "${ROLL_PARAMS[0]}" in
         success "Configuration updated: ${key}=${value}"
         info "Backup created: ${ROLL_CONFIG_WRITE_BACKUP}"
         ;;
-        
+
     get)
         if [[ ${#ROLL_PARAMS[@]} -lt 2 ]]; then
             fatal "Usage: roll config get <key> [default]"
         fi
-        
+
         key="${ROLL_PARAMS[1]}"
         default_value="${ROLL_PARAMS[2]:-}"
-        
-        # Load configuration if in project directory
+
+        ## Load configuration if in project directory
         if ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)"; then
             loadRollConfig "${ROLL_ENV_PATH}" >/dev/null 2>&1 \
                 || fatal "Failed to load configuration from ${ROLL_ENV_PATH}/.env.roll"
         fi
-        
+
         value="$(getConfig "$key" "$default_value")"
         echo "$value"
         ;;
-        
+
     check-pins|fix-pins)
         ## check-pins reports; fix-pins writes. Both use the versions the project is running right
         ## now, so neither can change which images it runs. Unpinned versions warn from 0.8.0 and
@@ -382,4 +382,4 @@ case "${ROLL_PARAMS[0]}" in
     *)
         fatal "Unknown config command: ${ROLL_PARAMS[0]}. Available commands: show, validate, conflicts, schema, set, get, version, versions, check-pins, fix-pins"
         ;;
-esac 
+esac

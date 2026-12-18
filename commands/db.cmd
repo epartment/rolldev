@@ -33,7 +33,7 @@ export MYSQL_PWD="${MYSQL_PASSWORD}"
 ## MariaDB 11 and MySQL/MariaDB 10.x images keep working. Sets RESOLVED_DB_BIN on success.
 ## The probe must not inherit stdin: `docker exec -i` forwards it into the container, so without
 ## the </dev/null it would drain the dump that `import` (or a piped `connect`) is about to read.
-resolveDbBinary() {
+function resolveDbBinary() {
     local preferred="$1" fallback="$2" bin="" image=""
 
     bin="$(containerExec -T "${DB_CONTAINER}" sh -c "command -v ${preferred} || command -v ${fallback}" </dev/null 2>/dev/null)" || true

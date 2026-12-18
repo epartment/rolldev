@@ -5,15 +5,15 @@
 DOCKER_PEERED_SERVICES=("traefik" "tunnel" "mailhog")
 
 ## messaging functions
-function success {
+function success() {
   >&2 printf "\033[32mSUCCESS\033[0m: %s\n" "$*"
 }
 
-function info {
+function info() {
   >&2 printf "\033[33mINFO\033[0m: %s\n" "$*"
 }
 
-function warning {
+function warning() {
   >&2 printf "\033[33mWARNING\033[0m: %s\n" "$*"
 }
 
@@ -31,7 +31,7 @@ function warning {
 ## `boolean:optional` precisely so setConfigDefault() never exports a default over the value a
 ## caller passed in. It is deliberately not settable per project - a committed .env.roll must not
 ## be able to hide this advice from everyone else working on that project.
-function advisory {
+function advisory() {
   if [[ "${ROLL_ADVISORIES:-1}" == "0" ]]; then
     return 0
   fi
@@ -43,7 +43,7 @@ function advisory {
 ## An unprefixed line belonging to an advisory - a blank separator, or one of the values an
 ## advisory lists. Suppressed by the same switch, so a multi-line advisory disappears whole rather
 ## than leaving its body behind without the WARNING lines that explained it.
-function advisoryLine {
+function advisoryLine() {
   if [[ "${ROLL_ADVISORIES:-1}" == "0" ]]; then
     return 0
   fi
@@ -52,11 +52,11 @@ function advisoryLine {
   return 0
 }
 
-function error {
+function error() {
   >&2 printf "\033[31mERROR\033[0m: %s\n" "$*"
 }
 
-function fatal {
+function fatal() {
   error "$@"
   exit 1
 }
@@ -69,7 +69,7 @@ function box() {
   ## 0, which is why this only ever failed on Linux.
   local s=("$@") b="" w=0 use_tput=0 l=""
 
-  # only enable colors if we have a tty and TERM is set (and not "dumb")
+  ## only enable colors if we have a tty and TERM is set (and not "dumb")
   if [[ -t 1 && -n "${TERM:-}" && "${TERM:-}" != "dumb" ]] && command -v tput >/dev/null 2>&1; then
     use_tput=1
   fi
@@ -115,13 +115,13 @@ function boxerror() {
 }
 
 ## print a dotted version (up to four numeric parts) as one comparable integer
-function version {
+function version() {
   echo "$@" | awk -F. '{ printf("%d%03d%03d%03d\n", $1,$2,$3,$4); }'
 }
 
 ## versionAtLeast <installed> <required>
 ## True when the installed dotted version is at least the required one.
-function versionAtLeast {
+function versionAtLeast() {
   [[ "$(version "$1")" -ge "$(version "$2")" ]]
 }
 
@@ -136,7 +136,7 @@ function capitalize() {
 ##
 ## usage: containsElement <needle> <haystack>
 ##
-function containsElement {
+function containsElement() {
   local e match="$1"
   shift
   for e; do [[ "$e" == "$match" ]] && return 0; done
@@ -153,7 +153,7 @@ ROLL_DOCKER_COMPOSE_REQUIRE="2.2.3"
 ## Call the assert functions wherever a command needs Docker; after the first pass they cost nothing.
 
 ## verify docker is installed and docker compose meets the version constraint
-function assertDockerCompose {
+function assertDockerCompose() {
   local installed=""
 
   if [[ "${ROLL_DOCKER_COMPOSE_VERIFIED:-}" == "1" ]]; then
@@ -173,7 +173,7 @@ function assertDockerCompose {
 }
 
 ## verify docker is running
-function assertDockerRunning {
+function assertDockerRunning() {
   if [[ "${ROLL_DOCKER_RUNNING_VERIFIED:-}" == "1" ]]; then
     return 0
   fi
@@ -186,7 +186,7 @@ function assertDockerRunning {
 }
 
 ## methods to peer global services requiring network connectivity with project networks
-function connectPeeredServices {
+function connectPeeredServices() {
   local svc
   for svc in "${DOCKER_PEERED_SERVICES[@]}"; do
     info "Connecting ${svc} to $1 network"
@@ -194,7 +194,7 @@ function connectPeeredServices {
   done
 }
 
-function disconnectPeeredServices {
+function disconnectPeeredServices() {
   local svc
   for svc in "${DOCKER_PEERED_SERVICES[@]}"; do
     info "Disconnecting ${svc} from $1 network"
@@ -232,16 +232,16 @@ function sed_inplace() {
     local pattern="$1"
     local file="$2"
     local backup_ext="${3:-.bak}"
-    
+
     if [[ "$OSTYPE" == "darwin"* ]]; then
-        # macOS (BSD sed) - requires backup extension
+        ## macOS (BSD sed) - requires backup extension
         sed -i "$backup_ext" "$pattern" "$file"
     else
-        # Linux (GNU sed) - backup extension is optional
+        ## Linux (GNU sed) - backup extension is optional
         sed -i"$backup_ext" "$pattern" "$file"
     fi
-    
-    # Remove backup file if it exists and we used .bak extension
+
+    ## Remove backup file if it exists and we used .bak extension
     if [[ "$backup_ext" == ".bak" && -f "${file}${backup_ext}" ]]; then
         rm -f "${file}${backup_ext}"
     fi

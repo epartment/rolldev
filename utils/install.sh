@@ -471,7 +471,7 @@ function rollSshConfigStanza() {
 	EOT
 }
 
-function installSshConfig () {
+function installSshConfig() {
   if ! grep '## ROLL START ##' /etc/ssh/ssh_config >/dev/null; then
     info "Configuring sshd tunnel in host ssh_config (requires sudo privileges)"
     info "Note: a system upgrade can erase this addition to /etc/ssh/ssh_config; roll adds it again."
@@ -493,7 +493,7 @@ function installSshConfig () {
 ## while an earlier, non-interactive install left the root CA migration pending. The ssh_config check
 ## runs on every call: a system upgrade can reset /etc/ssh/ssh_config (macOS Catalina has been found
 ## to) and remove the tunnel settings.
-function assertRollDevInstall {
+function assertRollDevInstall() {
   if [[ ! -f "${ROLL_HOME_DIR}/.installed" ]] \
     || [[ "${ROLL_HOME_DIR}/.installed" -ot "${ROLL_DIR}/bin/roll" ]]
   then

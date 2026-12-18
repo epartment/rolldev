@@ -144,7 +144,7 @@ if [[ "${ROLL_PARAMS[0]}" == "sh" ]]; then
     if (( $# > 0 )); then
         fatal "roll env sh takes a single quoted command: roll env sh ${ROLL_PARAMS[1]} '${ROLL_PARAMS[2]} $*'"
     fi
-    # Transform: sh <service> '<command>' -> exec -T <service> sh -c '<command>'
+    ## Transform: sh <service> '<command>' -> exec -T <service> sh -c '<command>'
     ROLL_PARAMS=("exec" "-T" "${ROLL_PARAMS[1]}" "sh" "-c" "${ROLL_PARAMS[2]}")
 fi
 
