@@ -6,7 +6,7 @@ ROLL_ENV_PATH="$(pwd -P)"
 # Prompt user if there is an extant .env.roll file to ensure they intend to overwrite. Force
 # non-interactively with ROLL_ENV_INIT_FORCE=1 (env-init is not on ROLL_CMD_ANYARGS, so a --force
 # flag cannot reach this script - see ROLL_CMD_ANYARGS in bin/roll).
-if test -f "${ROLL_ENV_PATH}/.env.roll"; then
+if [[ -f "${ROLL_ENV_PATH}/.env.roll" ]]; then
   if [[ "${ROLL_ENV_INIT_FORCE:-0}" == "1" ]]; then
     info "Overwriting extant .env.roll file"
   elif promptConfirm "ROLL_ENV_INIT_FORCE=1" "A roll env file already exists at ${ROLL_ENV_PATH}/.env.roll; overwrite it?"; then

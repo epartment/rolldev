@@ -16,88 +16,74 @@ ROLL_REGISTRY_PRIORITIES=()
 ROLL_REGISTRY_INITIALIZED=0
 
 # Real category/description metadata is parsed from `.help` file headers (see
-# extractCommandMetadata below) and is only ever loaded on demand by loadRegistryMetadata - never
+# readCommandMetadataHeader below) and is only ever loaded on demand by loadRegistryMetadata - never
 # during initializeRegistry, which runs on every `roll` dispatch. This flag tracks whether that
 # lazy pass has happened yet for the current registry snapshot.
 ROLL_REGISTRY_METADATA_LOADED=0
 
-# Command search paths with priorities (lower number = higher priority)
-# Note: ROLL_HOME_DIR may not be available when this script is sourced, so we define this dynamically
-ROLL_COMMAND_SEARCH_PATHS=()
+# Search-path tiers; a lower number wins when two directories provide the same command name.
+#   1 (PROJECT)  the project's .roll/commands, and the user's and RECLU's commands for this env type
+#   2 (USER)     the user's commands, and roll's own commands for this env type
+#   3 (RECLU)    RECLU's commands
+#   4 (BUILTIN)  roll's own commands
+ROLL_REGISTRY_TIER_PROJECT=1
+ROLL_REGISTRY_TIER_USER=2
+ROLL_REGISTRY_TIER_RECLU=3
+ROLL_REGISTRY_TIER_BUILTIN=4
 
-# Function to get command search paths (called when registry is initialized)
-function getCommandSearchPaths() {
-    local search_paths=(
-        "2:${ROLL_HOME_DIR:-$HOME/.roll}/commands" 
-        "3:${ROLL_HOME_DIR:-$HOME/.roll}/reclu"
-        "4:${ROLL_DIR}/commands"
+# `<tier>:<directory>` entries, filled by resolveCommandSearchPaths
+ROLL_ENV_COMMAND_PATHS=()
+ROLL_GLOBAL_COMMAND_PATHS=()
+
+## Collect the command directories to scan. ROLL_ENV_COMMAND_PATHS holds the project-local and
+## environment-type directories that exist, ROLL_GLOBAL_COMMAND_PATHS the user, RECLU and built-in
+## directories whether or not they exist. The environment-type directories need ROLL_ENV_TYPE, so
+## this runs when the registry is built rather than when this file is sourced.
+function resolveCommandSearchPaths() {
+    ROLL_ENV_COMMAND_PATHS=()
+    ROLL_GLOBAL_COMMAND_PATHS=(
+        "${ROLL_REGISTRY_TIER_USER}:${ROLL_HOME_DIR}/commands"
+        "${ROLL_REGISTRY_TIER_RECLU}:${ROLL_HOME_DIR}/reclu"
+        "${ROLL_REGISTRY_TIER_BUILTIN}:${ROLL_DIR}/commands"
     )
-    printf '%s\n' "${search_paths[@]}"
-}
 
-# Environment-specific command paths (added dynamically if env is available)
-function getEnvCommandPaths() {
-    local env_paths=()
-    
-    # Add project-local commands if ROLL_ENV_PATH is available
     if [[ -n "${ROLL_ENV_PATH}" && -d "${ROLL_ENV_PATH}/.roll/commands" ]]; then
-        env_paths+=("1:${ROLL_ENV_PATH}/.roll/commands")
+        ROLL_ENV_COMMAND_PATHS+=("${ROLL_REGISTRY_TIER_PROJECT}:${ROLL_ENV_PATH}/.roll/commands")
     fi
-    
-    # Add environment-specific commands if ROLL_ENV_TYPE is available
+
     if [[ -n "${ROLL_ENV_TYPE}" ]]; then
-        # Check for commands in ${ROLL_HOME_DIR}/commands/${ROLL_ENV_TYPE} (new structure)
-        [[ -d "${ROLL_HOME_DIR:-$HOME/.roll}/commands/${ROLL_ENV_TYPE}" ]] && env_paths+=("1:${ROLL_HOME_DIR:-$HOME/.roll}/commands/${ROLL_ENV_TYPE}")
-        # Check for commands in ${ROLL_HOME_DIR}/reclu/${ROLL_ENV_TYPE} (legacy structure)
-        [[ -d "${ROLL_HOME_DIR:-$HOME/.roll}/reclu/${ROLL_ENV_TYPE}" ]] && env_paths+=("1:${ROLL_HOME_DIR:-$HOME/.roll}/reclu/${ROLL_ENV_TYPE}")
-        # System environment-specific commands
-        [[ -d "${ROLL_DIR}/commands/${ROLL_ENV_TYPE}" ]] && env_paths+=("2:${ROLL_DIR}/commands/${ROLL_ENV_TYPE}")
+        local dir
+        for dir in "${ROLL_HOME_DIR}/commands/${ROLL_ENV_TYPE}" "${ROLL_HOME_DIR}/reclu/${ROLL_ENV_TYPE}"; do
+            if [[ -d "${dir}" ]]; then
+                ROLL_ENV_COMMAND_PATHS+=("${ROLL_REGISTRY_TIER_PROJECT}:${dir}")
+            fi
+        done
+        if [[ -d "${ROLL_DIR}/commands/${ROLL_ENV_TYPE}" ]]; then
+            ROLL_ENV_COMMAND_PATHS+=("${ROLL_REGISTRY_TIER_USER}:${ROLL_DIR}/commands/${ROLL_ENV_TYPE}")
+        fi
     fi
-    
-    printf '%s\n' "${env_paths[@]}"
 }
 
-## Helper function to find command index in registry
+## findCommandIndex <command>
+## Sets ROLL_REGISTRY_INDEX to the command's position in the registry, or -1. Returns its answer in a
+## variable rather than on stdout, because it runs once for every .cmd file on every dispatch.
 function findCommandIndex() {
-    local command="$1"
-    local i=0
-    for registered_command in "${ROLL_REGISTRY_COMMANDS[@]}"; do
-        if [[ "$registered_command" == "$command" ]]; then
-            echo $i
+    local command="$1" i=0
+    ROLL_REGISTRY_INDEX=-1
+    while [[ $i -lt ${#ROLL_REGISTRY_COMMANDS[@]} ]]; do
+        if [[ "${ROLL_REGISTRY_COMMANDS[$i]}" == "$command" ]]; then
+            ROLL_REGISTRY_INDEX=$i
             return 0
         fi
         i=$((i + 1))
     done
-    echo -1
 }
 
-## Read the `## @description:` / `## @category:` header a `.help` file may carry in its first 5
-## lines and echo the requested field. One grep per file (see readCommandMetadataHeader below,
-## which this delegates to), and only ever called from loadRegistryMetadata - never from
-## registerCommand/scanCommandDirectory, so it does not run during normal command dispatch.
-## A missing file or missing header degrades gracefully: empty description, "general" category -
-## RECLU's `.help` files predate this convention and are expected to hit that fallback.
-function extractCommandMetadata() {
-    local help_file="$1"
-    local metadata_type="$2"
-
-    readCommandMetadataHeader "$help_file"
-
-    case "$metadata_type" in
-        description)
-            echo "$ROLL_METADATA_DESCRIPTION"
-            ;;
-        category)
-            echo "$ROLL_METADATA_CATEGORY"
-            ;;
-        *)
-            echo ""
-            ;;
-    esac
-}
-
-## Parse both metadata fields from a help file in a single grep pass, setting
-## ROLL_METADATA_DESCRIPTION and ROLL_METADATA_CATEGORY (category defaults to "general").
+## Parse the `## @description:` / `## @category:` header a `.help` file may carry in its first 5
+## lines, in a single grep pass, setting ROLL_METADATA_DESCRIPTION and ROLL_METADATA_CATEGORY.
+## Only loadRegistryMetadata calls it, so it never runs during normal command dispatch. A missing
+## file or header leaves the description empty and the category "general"; RECLU's `.help` files
+## predate this convention and are expected to hit that fallback.
 function readCommandMetadataHeader() {
     local help_file="$1"
     local header line
@@ -165,7 +151,8 @@ function registerCommand() {
     local priority="$4"
     local source="${5:-global}"
 
-    local existing_index=$(findCommandIndex "$command")
+    findCommandIndex "$command"
+    local existing_index=$ROLL_REGISTRY_INDEX
 
     if [[ $existing_index -ge 0 ]]; then
         # Command already exists, check priority
@@ -195,7 +182,7 @@ function registerCommand() {
 function scanCommandDirectory() {
     local search_entry="$1"
     local priority="${search_entry%%:*}"
-    local directory="${search_entry##*:}"
+    local directory="${search_entry#*:}"
     local source="${2:-global}"
 
     # Skip if directory doesn't exist
@@ -210,7 +197,8 @@ function scanCommandDirectory() {
         # Skip if no .cmd files found (glob didn't match)
         [[ ! -f "$cmd_file" ]] && continue
 
-        command_name="$(basename "$cmd_file" .cmd)"
+        command_name="${cmd_file##*/}"
+        command_name="${command_name%.cmd}"
         help_file="$directory/$command_name.help"
 
         registerCommand "$command_name" "$cmd_file" "$help_file" "$priority" "$source"
@@ -234,15 +222,16 @@ function initializeRegistry() {
     ROLL_REGISTRY_PRIORITIES=()
     ROLL_REGISTRY_METADATA_LOADED=0
 
-    # Scan environment-specific directories first (highest priority)
-    while IFS= read -r env_path; do
-        [[ -n "$env_path" ]] && scanCommandDirectory "$env_path" "environment"
-    done < <(getEnvCommandPaths)
-    
-    # Scan global command directories using dynamic search paths
-    while IFS= read -r search_path; do
-        [[ -n "$search_path" ]] && scanCommandDirectory "$search_path" "global"
-    done < <(getCommandSearchPaths)
+    resolveCommandSearchPaths
+
+    # Environment-specific directories first: they hold the highest-priority tiers
+    local search_path
+    for search_path in "${ROLL_ENV_COMMAND_PATHS[@]}"; do
+        scanCommandDirectory "$search_path" "environment"
+    done
+    for search_path in "${ROLL_GLOBAL_COMMAND_PATHS[@]}"; do
+        scanCommandDirectory "$search_path" "global"
+    done
     
     ROLL_REGISTRY_INITIALIZED=1
 }
@@ -252,7 +241,8 @@ function getCommandInfo() {
     local command="$1"
     local info_type="$2"
     
-    local index=$(findCommandIndex "$command")
+    findCommandIndex "$command"
+    local index=$ROLL_REGISTRY_INDEX
     [[ $index -eq -1 ]] && return 1
     
     case "$info_type" in
@@ -284,9 +274,8 @@ function getCommandInfo() {
 
 ## Check if command exists in registry
 function isCommandRegistered() {
-    local command="$1"
-    local index=$(findCommandIndex "$command")
-    [[ $index -ge 0 ]]
+    findCommandIndex "$1"
+    [[ $ROLL_REGISTRY_INDEX -ge 0 ]]
 }
 
 ## List all registered commands
@@ -326,24 +315,14 @@ function listCommandsByCategory() {
     # Get unique categories if no specific category requested
     if [[ -z "$target_category" ]]; then
         local categories=()
-        local i=0
-        while [[ $i -lt ${#ROLL_REGISTRY_CATEGORIES[@]} ]]; do
-            local category="${ROLL_REGISTRY_CATEGORIES[$i]}"
-            local found=0
-            local existing_category
-            for existing_category in "${categories[@]}"; do
-                if [[ "$existing_category" == "$category" ]]; then
-                    found=1
-                    break
-                fi
-            done
-            [[ $found -eq 0 ]] && categories+=("$category")
-            i=$((i + 1))
+        local category
+        for category in "${ROLL_REGISTRY_CATEGORIES[@]}"; do
+            containsElement "$category" "${categories[@]}" || categories+=("$category")
         done
         
         # Display all categories
         for category in "${categories[@]}"; do
-            echo -e "\033[33m$(capitalize "$category") Commands:\033[0m"
+            printf '\033[33m%s Commands:\033[0m\n' "$(capitalize "$category")"
             listCommandsByCategory "$category"
             echo ""
         done
@@ -364,25 +343,20 @@ function listCommandsByCategory() {
     done
 }
 
-## Find command and return its execution details
+## findCommand <name>
+## Builds the registry if needed and sets ROLL_CMD_EXEC and ROLL_CMD_HELP to the command's script and
+## help file; returns 1 when no command has that name. Call it in the current shell, not in $(...),
+## so the registry it builds stays available to the command that runs next.
 function findCommand() {
-    local command="$1"
-    
-    # Initialize registry if needed
     initializeRegistry
-    
-    # Check registry first
-    if isCommandRegistered "$command"; then
-        local cmd_path="$(getCommandInfo "$command" "path")"
-        local help_path="$(getCommandInfo "$command" "help")"
-        
-        # Return in format: "found:cmd_path:help_path"
-        echo "found:$cmd_path:$help_path"
-        return 0
+
+    findCommandIndex "$1"
+    if [[ $ROLL_REGISTRY_INDEX -lt 0 ]]; then
+        return 1
     fi
-    
-    # Command not found
-    echo "notfound"
+
+    ROLL_CMD_EXEC="${ROLL_REGISTRY_PATHS[$ROLL_REGISTRY_INDEX]}"
+    ROLL_CMD_HELP="${ROLL_REGISTRY_HELP_PATHS[$ROLL_REGISTRY_INDEX]}"
     return 0
 }
 
@@ -394,15 +368,15 @@ function refreshRegistry() {
 
 ## Display registry statistics
 function showRegistryStats() {
-    initializeRegistry
     loadRegistryMetadata
 
-    echo -e "\033[33mCommand Registry Statistics:\033[0m"
+    printf '\033[33m%s\033[0m\n' "Command Registry Statistics:"
     echo "  Total commands: ${#ROLL_REGISTRY_COMMANDS[@]}"
     
     # Count by category
     local categories=()
     local category_counts=()
+    local existing_category
     local i=0
     
     while [[ $i -lt ${#ROLL_REGISTRY_CATEGORIES[@]} ]]; do
@@ -439,40 +413,37 @@ function showRegistryStats() {
     done
 }
 
+## Print one `<tier>:<directory>` search path, marked by whether the directory exists.
+function printCommandSearchPath() {
+    local priority="${1%%:*}"
+    local directory="${1#*:}"
+    local mark="❌"
+    [[ -d "$directory" ]] && mark="✅"
+    echo "  ${mark} Priority $priority: $directory"
+}
+
 ## Display command search paths
 function showRegistryPaths() {
+    resolveCommandSearchPaths
+
     echo "Command Search Paths (by priority):"
     echo ""
     
     # Show environment-specific paths first
-    local env_paths
-    env_paths=($(getEnvCommandPaths))
-    if [[ ${#env_paths[@]} -gt 0 ]]; then
+    local search_path
+    if [[ ${#ROLL_ENV_COMMAND_PATHS[@]} -gt 0 ]]; then
         echo "Environment-Specific Paths (${ROLL_ENV_TYPE:-unknown}):"
-        local env_path
-        for env_path in "${env_paths[@]}"; do
-            local priority="${env_path%%:*}"
-            local directory="${env_path##*:}"
-            if [[ -d "$directory" ]]; then
-                echo "  ✅ Priority $priority: $directory"
-            else
-                echo "  ❌ Priority $priority: $directory"
-            fi
+        for search_path in "${ROLL_ENV_COMMAND_PATHS[@]}"; do
+            printCommandSearchPath "$search_path"
         done
         echo ""
     fi
     
     # Show global command paths
     echo "Global Command Paths:"
-    while IFS= read -r search_path; do
-        local priority="${search_path%%:*}"
-        local directory="${search_path##*:}"
-        if [[ -d "$directory" ]]; then
-            echo "  ✅ Priority $priority: $directory"
-        else
-            echo "  ❌ Priority $priority: $directory"
-        fi
-    done < <(getCommandSearchPaths)
+    for search_path in "${ROLL_GLOBAL_COMMAND_PATHS[@]}"; do
+        printCommandSearchPath "$search_path"
+    done
 }
 
 ## Export command list for external tools

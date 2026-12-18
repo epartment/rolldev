@@ -24,18 +24,20 @@ function isInteractive() {
 
 ## Per-platform install instructions, shared by the lazy assertGum below and by `roll install`.
 function gumInstallHint() {
-    >&2 echo ""
-    >&2 echo "    macOS:          brew install gum"
-    >&2 echo "    Debian/Ubuntu:  sudo mkdir -p /etc/apt/keyrings \\"
-    >&2 echo "                      && curl -fsSL https://repo.charm.sh/apt/gpg.key \\"
-    >&2 echo "                         | sudo gpg --dearmor -o /etc/apt/keyrings/charm.gpg \\"
-    >&2 echo "                      && echo 'deb [signed-by=/etc/apt/keyrings/charm.gpg] https://repo.charm.sh/apt/ * *' \\"
-    >&2 echo "                         | sudo tee /etc/apt/sources.list.d/charm.list \\"
-    >&2 echo "                      && sudo apt update && sudo apt install gum"
-    >&2 echo "    Fedora/RHEL:    sudo dnf install gum"
-    >&2 echo "    Arch:           sudo pacman -S gum"
-    >&2 echo "    Anywhere:       download a binary from https://github.com/charmbracelet/gum/releases"
-    >&2 echo ""
+    >&2 cat <<'EOF'
+
+    macOS:          brew install gum
+    Debian/Ubuntu:  sudo mkdir -p /etc/apt/keyrings \
+                      && curl -fsSL https://repo.charm.sh/apt/gpg.key \
+                         | sudo gpg --dearmor -o /etc/apt/keyrings/charm.gpg \
+                      && echo 'deb [signed-by=/etc/apt/keyrings/charm.gpg] https://repo.charm.sh/apt/ * *' \
+                         | sudo tee /etc/apt/sources.list.d/charm.list \
+                      && sudo apt update && sudo apt install gum
+    Fedora/RHEL:    sudo dnf install gum
+    Arch:           sudo pacman -S gum
+    Anywhere:       download a binary from https://github.com/charmbracelet/gum/releases
+
+EOF
 }
 
 ## The installed gum version, empty when gum is absent or does not report one.
@@ -59,7 +61,7 @@ function checkGum() {
         return 0
     fi
 
-    if ! test "$(version "${installed}")" -ge "$(version "${ROLL_GUM_REQUIRE}")"; then
+    if ! versionAtLeast "${installed}" "${ROLL_GUM_REQUIRE}"; then
         warning "gum ${installed} is older than the required ${ROLL_GUM_REQUIRE}; please upgrade it."
         gumInstallHint
         return 0
@@ -86,27 +88,28 @@ function assertGum() {
         return 0
     fi
 
-    if ! test "$(version "${installed}")" -ge "$(version "${ROLL_GUM_REQUIRE}")"; then
+    if ! versionAtLeast "${installed}" "${ROLL_GUM_REQUIRE}"; then
         fatal "gum ${ROLL_GUM_REQUIRE} or newer is required (${installed} installed); please upgrade it."
     fi
 
     return 0
 }
 
-## Turn gum's exit status into a message and an exit. ESC is 1 and Ctrl-C is 130; both mean the user
-## chose not to answer, and 130 is propagated so a caller in a pipeline sees a real interrupt.
+## handleGumCancel <status> <what>
+## Turn a non-zero gum exit status into a message and an exit. ESC is 1 and Ctrl-C is 130; both mean
+## the user chose not to answer, and 130 is propagated so a caller in a pipeline sees a real
+## interrupt. Used as `value="$(gum ...)" || handleGumCancel $? "<what>"`.
 function handleGumCancel() {
     local status="$1"
     local what="$2"
 
-    if [[ "${status}" == "130" ]]; then
+    if [[ ${status} -eq 130 ]]; then
         >&2 echo ""
         error "Cancelled."
         exit 130
     fi
 
-    error "No ${what} selected."
-    exit 1
+    fatal "No ${what} selected."
 }
 
 ## Explain how to supply a value when there is no terminal to ask on.
@@ -114,18 +117,16 @@ function fatalNoTty() {
     local what="$1"
     local how="$2"
 
-    error "Cannot prompt for ${what}: no terminal attached."
-    fatal "Supply it non-interactively with ${how}."
+    fatal "Cannot prompt for ${what}: no terminal attached. Supply it non-interactively with ${how}."
 }
 
 ## promptInput <varname> <how-to-supply> <prompt> [placeholder]
 ## Leaves the variable untouched when it already holds a value.
 function promptInput() {
     local var="$1" how="$2" prompt="$3" placeholder="${4:-}"
-    local current="" value="" status=0
+    local value=""
 
-    eval "current=\${${var}:-}"
-    if [[ -n "${current}" ]]; then
+    if [[ -n "${!var:-}" ]]; then
         return 0
     fi
 
@@ -134,14 +135,10 @@ function promptInput() {
     fi
 
     assertGum
-    value="$(gum input --prompt "${prompt} " --placeholder "${placeholder}")" || status=$?
-    if [[ ${status} -ne 0 ]]; then
-        handleGumCancel "${status}" "value"
-    fi
+    value="$(gum input --prompt "${prompt} " --placeholder "${placeholder}")" || handleGumCancel $? "value"
 
     if [[ -z "${value}" ]]; then
-        error "No value entered."
-        exit 1
+        fatal "No value entered."
     fi
 
     printf -v "${var}" '%s' "${value}"
@@ -152,10 +149,9 @@ function promptInput() {
 function promptChoose() {
     local var="$1" how="$2" header="$3"
     shift 3
-    local current="" value="" status=0
+    local value=""
 
-    eval "current=\${${var}:-}"
-    if [[ -n "${current}" ]]; then
+    if [[ -n "${!var:-}" ]]; then
         return 0
     fi
 
@@ -168,10 +164,7 @@ function promptChoose() {
     fi
 
     assertGum
-    value="$(gum choose --header "${header}" -- "$@")" || status=$?
-    if [[ ${status} -ne 0 ]]; then
-        handleGumCancel "${status}" "option"
-    fi
+    value="$(gum choose --header "${header}" -- "$@")" || handleGumCancel $? "option"
 
     printf -v "${var}" '%s' "${value}"
     return 0
@@ -190,7 +183,7 @@ function promptConfirm() {
     assertGum
     gum confirm "${question}" || status=$?
 
-    if [[ ${status} == "130" ]]; then
+    if [[ ${status} -eq 130 ]]; then
         >&2 echo ""
         error "Cancelled."
         exit 130
@@ -204,10 +197,9 @@ function promptConfirm() {
 ## becomes a process argument.
 function promptPassword() {
     local var="$1" how="$2" prompt="$3" confirm_prompt="${4:-}"
-    local current="" value="" confirm="" status=0
+    local value="" confirm=""
 
-    eval "current=\${${var}:-}"
-    if [[ -n "${current}" ]]; then
+    if [[ -n "${!var:-}" ]]; then
         return 0
     fi
 
@@ -216,21 +208,14 @@ function promptPassword() {
     fi
 
     assertGum
-    value="$(gum input --password --prompt "${prompt} ")" || status=$?
-    if [[ ${status} -ne 0 ]]; then
-        handleGumCancel "${status}" "password"
-    fi
+    value="$(gum input --password --prompt "${prompt} ")" || handleGumCancel $? "password"
 
     if [[ -z "${value}" ]]; then
-        error "Password cannot be empty."
-        exit 1
+        fatal "Password cannot be empty."
     fi
 
     if [[ -n "${confirm_prompt}" ]]; then
-        confirm="$(gum input --password --prompt "${confirm_prompt} ")" || status=$?
-        if [[ ${status} -ne 0 ]]; then
-            handleGumCancel "${status}" "password"
-        fi
+        confirm="$(gum input --password --prompt "${confirm_prompt} ")" || handleGumCancel $? "password"
         if [[ "${value}" != "${confirm}" ]]; then
             fatal "Passwords do not match."
         fi
@@ -251,11 +236,11 @@ function styledBox() {
         return 0
     fi
 
-    local gum_color=""
+    ## error and success keep their colour; anything else renders as info
+    local gum_color="${color}"
     case "${color}" in
-        1) gum_color="1" ;;
-        2) gum_color="2" ;;
-        *) gum_color="7" ;;
+        "${ROLL_BOX_COLOR_ERROR}"|"${ROLL_BOX_COLOR_SUCCESS}") ;;
+        *) gum_color="${ROLL_BOX_COLOR_INFO}" ;;
     esac
 
     printf '%s\n' "$@" | gum style \
