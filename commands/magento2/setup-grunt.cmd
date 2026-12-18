@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 [[ ! ${ROLL_DIR} ]] && >&2 echo -e "\033[31mThis script is not intended to be run directly!\033[0m" && exit 1
 
 ROLL_ENV_PATH="$(locateEnvPath)" || exit $?
@@ -9,19 +9,21 @@ assertDockerRunning
 trap '' ERR
 
 if [[ "${ROLL_ENV_TYPE}" != "magento2" ]]; then
-		boxerror "This command is only working for Magento 2 projects" && exit 1
+    fatal "This command is only working for Magento 2 projects"
 fi
 
-echo "Confirming n98-magerun2 is installed..."
+info "Confirming n98-magerun2 is installed..."
 "${ROLL_DIR}/bin/roll" magerun > /dev/null 2>&1
 
-echo "Setup grunt files..."
+info "Setup grunt files..."
 DEFAULT_THEME_ID="select value from core_config_data where path = 'design/theme/theme_id'"
 THEME_PATH="select theme_path from theme where theme_id in ($DEFAULT_THEME_ID);"
 VENDOR_THEME=$("${ROLL_DIR}/bin/roll" magerun db:query "$THEME_PATH" | sed -n 2p | cut -d$'\r' -f1)
 THEME=$(echo "$VENDOR_THEME" | cut -d'/' -f2)
 LOCALE_CODE=$("${ROLL_DIR}/bin/roll" magento config:show general/locale/code | cut -d$'\r' -f1 | sed 's/ *$//g')
-# Generate local-theme.js for custom theme
+# Generate local-theme.js for custom theme. `read -d ''` returns non-zero when it reaches the end
+# of the heredoc, which is how it always ends here, so the leading `!` keeps that status from
+# tripping `set -e` (command bodies are sourced into bin/roll's errexit shell).
 ! read -r -d '' GEN_THEME_JS << EOM
 var fs = require('fs');
 var util = require('util');
@@ -40,23 +42,27 @@ fs.writeFileSync('./dev/tools/grunt/configs/local-themes.js', '"use strict"; mod
 EOM
 
 if [ -z "$VENDOR_THEME" ] || [ -z "$THEME" ]; then
-    echo "Using Magento/luma theme for grunt config"
+    info "Using Magento/luma theme for grunt config"
     THEME=luma
     "${ROLL_DIR}/bin/roll" clinotty cp ./dev/tools/grunt/configs/themes.js ./dev/tools/grunt/configs/local-themes.js
 else
-    echo "Using $VENDOR_THEME theme for grunt config"
+    info "Using $VENDOR_THEME theme for grunt config"
     "${ROLL_DIR}/bin/roll" node -e "$GEN_THEME_JS"
 fi
 
-# Create files from sample files if they do not yet exist
-test -f package.json || cp package.json.sample package.json
-test -f Gruntfile.js || cp Gruntfile.js.sample Gruntfile.js
-test -f grunt-config.json || cp grunt-config.json.sample grunt-config.json
+# Create files from sample files if they do not yet exist; these live in the project root, which
+# is what the container mounts, wherever the command was started from
+for gruntFile in package.json Gruntfile.js grunt-config.json; do
+    test -f "${ROLL_ENV_PATH}/${gruntFile}" || cp "${ROLL_ENV_PATH}/${gruntFile}.sample" "${ROLL_ENV_PATH}/${gruntFile}"
+done
 
-# Disable grunt-contrib-jasmine on ARM processors (incompatible)
-if [ "$(uname -m)" == "arm64" ]; then
-    sed -i '' 's/"grunt-contrib-jasmine": "[~.0-9]*",//' package.json
-fi
+# Disable grunt-contrib-jasmine on ARM processors (incompatible); this is a property of the CPU,
+# not of the OS, and Apple Silicon reports arm64 where Linux reports aarch64
+case "$(uname -m)" in
+    arm64|aarch64)
+        sed_inplace 's/"grunt-contrib-jasmine": "[~.0-9]*",//' "${ROLL_ENV_PATH}/package.json"
+        ;;
+esac
 
 "${ROLL_DIR}/bin/roll" npm install ajv@^5.0.0 --save
 "${ROLL_DIR}/bin/roll" npm install

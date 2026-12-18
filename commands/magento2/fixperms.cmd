@@ -6,19 +6,26 @@ loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
 assertDockerRunning
 
 if [[ "${ROLL_ENV_TYPE}" != "magento2" ]]; then
-		warning "This command is only working for Magento 2 projects" && exit 1
+    fatal "This command is only working for Magento 2 projects"
 fi
 
 ## allow return codes from sub-process to bubble up normally
 trap '' ERR
 
-echo "Fixing filesystem permissions..."
+info "Fixing filesystem permissions..."
 
 if (( ${#ROLL_PARAMS[@]} == 0 )); then
-  "${ROLL_DIR}/bin/roll" clinotty find var vendor pub/static pub/media app/etc \( -type f -or -type d \) -exec chmod u+w {} +;
-  "${ROLL_DIR}/bin/roll" clinotty chmod u+x bin/magento
+    "${ROLL_DIR}/bin/roll" clinotty find var vendor pub/static pub/media app/etc \( -type f -or -type d \) -exec chmod u+w {} +
+    "${ROLL_DIR}/bin/roll" clinotty chmod u+x bin/magento
 else
-  "${ROLL_DIR}/bin/roll" clinotty find "${ROLL_PARAMS[@]}" \( -type f -or -type d \) -exec chmod u+w {} +;
+    ## find has no `--` terminator, so a path that starts with a dash is anchored to the working
+    ## directory to keep it from being read as an option
+    FIXPERMS_PATHS=()
+    for p in "${ROLL_PARAMS[@]}"; do
+        [[ "${p}" == -* ]] && p="./${p}"
+        FIXPERMS_PATHS+=("${p}")
+    done
+    "${ROLL_DIR}/bin/roll" clinotty find "${FIXPERMS_PATHS[@]}" \( -type f -or -type d \) -exec chmod u+w {} +
 fi
 
-echo "Filesystem permissions fixed."
+success "Filesystem permissions fixed."
