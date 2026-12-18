@@ -14,9 +14,6 @@ on unattended Linux hosts alike.
 
 <!-- include_open_stop -->
 
-> `roll db dump` is broken against the MariaDB 11.x images that are in active use. Recorded in
-> [Known issues & improvement points](#known-issues--improvement-points) as **H2**.
-
 ## Contents
 
 - [Stack](#stack)
@@ -59,9 +56,8 @@ string (`0.7.2`) and is rewritten by the release workflow.
 
 **RollDev must work on both macOS and Linux.** That is a hard requirement, not a best-effort goal:
 the tool is installed on developer machines (predominantly macOS) *and* on Linux hosts, including
-unattended use where no one is present to work around a platform-specific failure (see
-[FEATURE-REQUESTS.md](FEATURE-REQUESTS.md), whose entire scope is unattended Linux operation). A
-change that works on only one of the two is not finished.
+unattended use where no one is present to work around a platform-specific failure. A change that
+works on only one of the two is not finished.
 
 `loadRollConfig` enforces this at runtime: `utils/config.sh:353-369` maps `$OSTYPE` to
 `ROLL_ENV_SUBT` and **fails outright on anything else** with
@@ -608,20 +604,31 @@ These are enforced by review rather than by tooling, except where noted.
 - **Releases:** run the `Tag Release` workflow with a version; it writes `version`, commits to `main`,
   tags, and opens a draft release. Publishing the release triggers `push-release-to-brew.yml`, which
   regenerates the Homebrew formula in `epartment/homebrew-roll`.
-- **Known gaps found while running the stack unattended** are recorded in
-  [FEATURE-REQUESTS.md](FEATURE-REQUESTS.md) with severities and citations. Read it before proposing
-  improvements — its numbering (`H1`, `M1`, …) is independent of this file's.
+- **Open findings live in three places**, each authoritative for its own scope:
+  [Known issues & improvement points](#known-issues--improvement-points) below for defects verified
+  against the source or a running environment, [CODE_REVIEW.md](CODE_REVIEW.md) for the behaviour
+  findings of the 2026-12-18 review (indexed under
+  [Code review findings](#code-review-findings)), and
+  [CODE_STANDARDS_REVIEW.md](CODE_STANDARDS_REVIEW.md) for how the code is written (conventions,
+  duplication, dead code). Read the matching one before proposing a fix or an improvement. When a
+  finding is fixed, delete it from its document, and from the index below, in the same change.
 
 ## Known issues & improvement points
 
-Defects found by reading the source at version 0.7.2. Items marked **verified** were reproduced or
-confirmed against a running container during this review; the rest were read from the code. Numbering
-here is independent of [FEATURE-REQUESTS.md](FEATURE-REQUESTS.md), which covers missing capabilities
-rather than defects, and of the [boundary findings](#boundary-findings) above.
+Defects found by reading the source, first at version 0.7.2 and since then up to 0.8.7. Items marked
+**verified** were reproduced or confirmed against a running container; the rest were read from the
+code. Numbering here is independent of the [boundary findings](#boundary-findings) above and of the
+numbered findings in [CODE_REVIEW.md](CODE_REVIEW.md), which are indexed under
+[Code review findings](#code-review-findings) below.
+
+**Where to start.** M14 is a one-line fix with the largest effect per change. For M13, fix the
+config-reload defect it describes under "Before step 2" first, add the smoke checks under "A test net
+for step 1", and only then work through its steps in order.
 
 ### High
 
-None open.
+None verified here. [CODE_REVIEW.md](CODE_REVIEW.md) reports two High findings that have not been
+re-verified; see [Code review findings](#code-review-findings).
 
 ### Medium
 
@@ -791,6 +798,37 @@ Until then, a script that makes many container calls can do step 3 itself; see
 
 None open.
 
+### Code review findings
+
+[CODE_REVIEW.md](CODE_REVIEW.md) (2026-12-18, version 0.8.7) holds sixteen behaviour findings, each
+with its location, a reproduction or trace, and step-by-step instructions for the fix. It is the
+authoritative text for them; this index only says how each relates to the findings above. Apart
+from #3, none was re-verified after the review.
+
+| # | Impact | Finding | Relation |
+|---|---|---|---|
+| 1 | High | `restore --force` deletes the existing volume before the archive is known to extract | Standalone |
+| 2 | High | The local root CA is trusted system-wide without name constraints, and its private key is not permission-hardened | Standalone |
+| 3 | Medium | A second config load in one process replaces pinned versions with the legacy defaults | **Verified.** Prerequisite for M13 step 2; described under M13 "Before step 2" |
+| 4 | Medium | A symlinked `.env.roll` is resolved against the working directory | Fix with M13 step 4 |
+| 5 | Medium | SSH agent forwarding is broken on Linux for uids other than 1000, and on WSL | Fix with M13 step 5 |
+| 6 | Medium | `roll duplicate` accepts names the config loader rejects | Standalone |
+| 7 | Medium | `xz` and `lz4` backup compression cannot work in the helper container | Standalone |
+| 8 | Medium | The backup passphrase is passed on the command line | Standalone |
+| 9 | Medium | `duplicate` rewrites every store's base URL to one value and waits with fixed sleeps | Standalone |
+| 10 | Medium | `roll env up` re-invokes `roll` by bare name a dozen times | Superseded by M13 and M14, which have the measurements; a rewrite must include the M14 grep fix |
+| 11 | Medium | No automated check covers the config loader or the backup/restore round trip | The config-loader half is M13's "test net for step 1" |
+| 12 | Low | `roll env up` for the `local` type ends with a non-zero exit on macOS | Fix with M13 step 5 |
+| 13 | Low | Restore failures end the CLI without the intended message | Standalone |
+| 14 | Low | The `cp` fallback in `duplicate` copies the parent directory on bash 3.2 | Standalone |
+| 15 | Low | Restore signs a second certificate literally named `*.<domain>` | Standalone |
+| 16 | Low | `roll db` evaluates container environment values as shell code | Fix with M13 step 3 |
+
+[CODE_STANDARDS_REVIEW.md](CODE_STANDARDS_REVIEW.md) (same date) only marks where the code departs
+from the conventions in this file: style, duplication, dead code, help-text drift. Its
+performance-relevant items (bare `roll` from `PATH`, repeated `docker ps`, help files that start
+`roll cli`) are already part of M13.
+
 ## Audited and clean
 
 Checked during this review and found correct, so the next reader does not re-investigate:
@@ -819,7 +857,8 @@ Checked during this review and found correct, so the next reader does not re-inv
   consequence, not a bug.
 - **`roll db connect` and `roll db import` survive MariaDB 11.** The `mysql` client symlink is still
   present in `ghcr.io/epartment/roll/mariadb:11.4` (verified in a running container); only
-  `mysqldump` was removed, which is why **H2** is scoped to `dump` alone.
+  `mysqldump` was removed. `roll db` now resolves the client per image (`commands/db.cmd:38`),
+  preferring `mariadb`/`mariadb-dump` and falling back to `mysql`/`mysqldump`.
 - **`NGINX_TEMPLATE` derivation works.** It is declared `string:optional`, so `setConfigDefault`
   never fills it in and the `${NGINX_TEMPLATE:-…}` chains in `postProcessConfig` resolve as
   written. The apparently redundant trailing `export` lines in the `magento1`/`magento2` blocks are
@@ -853,8 +892,8 @@ line-audited, and neither backup nor restore was executed against a live environ
 | A script with many `roll clinotty`, `roll cli` or `roll magento` calls is slow although each command is fast | Every call spends 1.6 to 1.9 seconds starting up (**M13**) | Put several commands in one `roll clinotty sh -c '…'`, or call the container directly: `docker exec -i -u www-data "$(docker ps -q --filter label=com.docker.compose.project=<ROLL_ENV_NAME> --filter label=com.docker.compose.service=php-fpm)" <command>` |
 | `roll env up` on macOS prints `Waiting for initial synchronization to complete` although the sync was already running, and takes half a minute or more | The connected check does not match Mutagen 0.18 output, so every `up` rebuilds the sync (**M14**) | The rebuild is slow but ends in a working sync. To skip it, apply the one-line grep change from M14 to `commands/env.cmd:240` in your installed copy |
 | Environment comes up on an empty database after a rename | `ROLL_ENV_NAME` is the Compose project name and prefixes every named volume | Bring the environment down, copy `oldname_dbdata` to `newname_dbdata`, bring it up |
-| `port is already allocated` on `php-fpm` | `ROLL_BROWSERSYNC=1` publishes fixed host ports on that service — the only fragment that publishes any | Set `ROLL_BROWSERSYNC=0`; verify with `roll env config \| grep published`. See `FEATURE-REQUESTS.md` H2 |
-| A command run right after `roll env up` fails to connect to the DB or search engine | No fragment declares a `healthcheck:` and `up` does not pass `--wait`, so it returns when containers *start* | Retry with a wait loop against the service. See `FEATURE-REQUESTS.md` H1 |
+| `port is already allocated` on `php-fpm` | `ROLL_BROWSERSYNC=1` publishes fixed host ports on that service — the only fragment that publishes any | Set `ROLL_BROWSERSYNC=0`; verify with `roll env config \| grep published` |
+| A command run right after `roll env up` fails to connect to the DB or search engine | No fragment declares a `healthcheck:` and `up` does not pass `--wait`, so it returns when containers *start* | Retry with a wait loop against the service |
 | `Mutagen sync sessions are not used on "linux" host environments` | `roll sync` is macOS-only | Expected; Linux and WSL bind-mount directly |
 | `Mutagen configuration does not exist for environment type "…"` | Only `magento1`, `magento2` and `shopware` ship a `.mutagen.yml` | Expected; that type uses a bind mount on macOS too |
 | `roll db import < dump.sql` exits 0 but no rows change (RollDev 0.8.0–0.8.4) | The client-binary probe in `commands/db.cmd` inherited stdin and drained the dump before the real client ran | Upgrade. On an affected version pipe straight into `roll env exec -T db sh -c 'mariadb -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'` (`mysql` on MySQL images) and check row counts, not the exit code |

@@ -19,7 +19,8 @@ rather than re-deriving the same facts from the source:
 | What are the commands people run | [Common tasks](README.md#common-tasks) |
 | What are the rules for editing this codebase | [Conventions](README.md#conventions) |
 | Which components are too big, duplicated, or wrongly coupled | [Module boundaries & coupling](README.md#module-boundaries--coupling) |
-| Is this behaviour a bug, and is it already known | [Known issues & improvement points](README.md#known-issues--improvement-points) |
+| Is this behaviour a bug, and is it already known | [Known issues & improvement points](README.md#known-issues--improvement-points), and [Code review findings](README.md#code-review-findings) for the 2026-12-18 review |
+| Why is `roll` slow, and what order should the fixes go in | M13 and M14 in [Known issues & improvement points](README.md#known-issues--improvement-points) |
 | Was this already investigated and found correct | [Audited and clean](README.md#audited-and-clean) |
 | A symptom I am debugging | [Troubleshooting](README.md#troubleshooting) |
 
@@ -33,16 +34,22 @@ itself, so it is not duplicated in the README.
   still open, with a verified root cause — currently two findings, both about speed: **M13**, the
   start-up cost every `roll` call pays and pays again for each nested `roll`, and **M14**, macOS
   `roll env up` rebuilding a working Mutagen sync because its connected check no longer matches
-  Mutagen's output. Do not re-derive them, and do not report them as new discoveries. The defects that section used to list (`roll db dump`, `roll registry
-  categories` on macOS, magento2 coming up without Varnish or a search engine, images never
-  refreshing on Linux) were fixed for 0.8.0 — see [CHANGELOG.md](CHANGELOG.md) rather than expecting
-  them to still reproduce.
+  Mutagen's output. Do not re-derive them, and do not report them as new discoveries. Its "Where to
+  start" paragraph gives the order to fix them in: M13 has a correctness prerequisite (a second
+  config load in one process corrupts pinned versions) that must be fixed before its step 2. The
+  defects that section used to list (`roll db dump`, `roll registry categories` on macOS, magento2
+  coming up without Varnish or a search engine, images never refreshing on Linux) were fixed for
+  0.8.0 — see [CHANGELOG.md](CHANGELOG.md) rather than expecting them to still reproduce.
+- **Check the review documents before fixing or improving anything.**
+  [CODE_REVIEW.md](CODE_REVIEW.md) holds sixteen behaviour findings, each with instructions for the
+  fix; [Code review findings](README.md#code-review-findings) indexes them and says which ones belong
+  in the same change as an M13 step. Only #3 was re-verified, so reproduce a finding before changing
+  code for it. [CODE_STANDARDS_REVIEW.md](CODE_STANDARDS_REVIEW.md) marks style, duplication and
+  dead code per file, with no fixes; read the section for a file before editing it, and fix what it
+  lists for the lines you touch.
 - **Check [Audited and clean](README.md#audited-and-clean) before investigating something that looks
   wrong.** It records what was checked and found correct, including two things that read as bugs and
   are not.
-- **Check [FEATURE-REQUESTS.md](FEATURE-REQUESTS.md) before proposing an improvement.** It records
-  gaps found while driving RollDev unattended, with severities and citations, plus a "checked, and
-  already covered" table. Its `H1`/`M1`/`L1` numbering is independent of the README's.
 
 ## Non-negotiables when editing
 
@@ -148,5 +155,10 @@ host-level state (`/etc/resolver/test`, `/etc/ssh/ssh_config`, the system trust 
   [epartment.github.io/rolldev](https://epartment.github.io/rolldev) on push to `main`. Update it for
   any user-visible behaviour change. The README is the contributor-facing document; `docs/` is the
   user-facing one, and they should not contradict each other.
-- **[FEATURE-REQUESTS.md](FEATURE-REQUESTS.md)** — add an entry when you find a gap you are not
-  fixing; move it out when it is implemented.
+- **[CODE_REVIEW.md](CODE_REVIEW.md) and [CODE_STANDARDS_REVIEW.md](CODE_STANDARDS_REVIEW.md)** —
+  when you fix a finding, delete it from its document in the same change, and for CODE_REVIEW.md
+  also its row in [Code review findings](README.md#code-review-findings). Keep the numbers of the
+  remaining findings as they are; the README index refers to them.
+- **New gaps you find but do not fix** go into
+  [Known issues & improvement points](README.md#known-issues--improvement-points) with a new id
+  (never reuse a retired one) and a `file:line` location.
