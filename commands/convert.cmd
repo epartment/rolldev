@@ -55,9 +55,8 @@ if [[ -d "${CURRENT_DIR}/.warden" ]]; then
   fi
 fi
 
-if grep -q 'ROLL_' "${CURRENT_DIR}/.env"; then
-  mv -- "${CURRENT_DIR}/.env" "${CURRENT_DIR}/.env.roll"
-fi
+## the WARDEN check above and the rename made it a RollDev file
+mv -- "${CURRENT_DIR}/.env" "${CURRENT_DIR}/.env.roll"
 
 if ! "${ROLL_DIR}/bin/roll" config validate; then
   fatal "Converted configuration failed validation; see errors above. Fix ${CURRENT_DIR}/.env.roll and re-run \"roll config validate\" before starting the environment."
@@ -66,8 +65,7 @@ fi
 success "Converted ${CURRENT_DIR} from Warden to RollDev."
 info "Some service versions may still need a pin - run \"roll config fix-pins\" to write them."
 
-ROLL_ENV_PATH="$(locateEnvPath)" || exit $?
-loadEnvConfig "${ROLL_ENV_PATH}" || exit $?
+loadEnvConfig "${CURRENT_DIR}" || exit $?
 assertDockerRunning
 
 DATA_VOLUME="${ROLL_ENV_NAME}_appdata"
