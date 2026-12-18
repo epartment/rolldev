@@ -350,6 +350,8 @@ function performFullRestore() {
         current_step=$((current_step + 1))
         restoreConfigOrAbort "$backup_path" "$current_step" "$total_steps" "no volume was restored."
         if [[ $RESTORE_DRY_RUN -eq 0 ]]; then
+            ## a repeat load of the same project is a no-op, so drop the loaded config first
+            resetRollConfig
             loadEnvConfig "$ROLL_ENV_PATH" || abortRestore "The restored .env.roll does not load."
         fi
     fi
