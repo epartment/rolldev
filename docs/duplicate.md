@@ -13,6 +13,10 @@ roll duplicate <new-environment-name>
 roll duplicate moduleshop-staging
 ```
 
+The name becomes the new environment's `ROLL_ENV_NAME`, and with it its Docker Compose project
+name, so it must be lowercase letters, digits, hyphens and underscores, starting with a letter or a
+digit. An invalid name is rejected before anything is copied.
+
 This creates a new environment called `moduleshop-staging` in a sibling directory with all data, source code, and configuration copied from the current environment.
 
 ## What Gets Duplicated
@@ -22,7 +26,7 @@ The duplication process includes:
 - **Source Code**: All application files and directories
 - **Database**: Complete database backup and restore
 - **Configuration**: Environment configuration files (`.env.roll`, etc.)
-- **SSL Certificates**: New wildcard certificates for the new domain
+- **SSL Certificates**: A certificate for the new domain (`<name>.test` and `*.<name>.test`)
 - **Container Volumes**: All persistent data volumes
 
 ## Command Options
@@ -35,23 +39,26 @@ The duplication process includes:
 | `-q, --quiet` | Suppress output messages |
 | `-f, --force` | Overwrite existing target directory |
 | `--dry-run` | Preview what would be done without executing |
-| `--verbose` | Show detailed progress information |
+| `-v, --verbose` | Show the output of every step |
 
 ### Duplication Control
 
 | Option | Description |
 |--------|-------------|
-| `--no-source` | Don't copy source code (data-only duplication) |
+| `--no-source` | Copy only `.env.roll` and `.roll/`, not the source code (data-only duplication) |
 | `--no-start` | Don't start the new environment automatically |
-| `--no-urls` | Skip updating database URLs |
+| `--no-urls` | Skip rewriting the domain in the database URLs |
 | `--no-magento-commands` | Skip running Magento post-duplication commands |
 
 ### Security Options
 
 | Option | Description |
 |--------|-------------|
-| `--encrypt` | Encrypt backup with interactive password prompt |
-| `--encrypt=password` | Encrypt backup with specified password |
+| `--encrypt` | Encrypt the intermediate backup; the passphrase comes from `ROLL_BACKUP_PASSPHRASE`, or a prompt |
+| `--encrypt=password` | Encrypt with the given passphrase (visible in the process list and shell history) |
+
+The nested `roll backup` and `roll restore` receive the passphrase through `ROLL_BACKUP_PASSPHRASE`,
+never on their command line.
 
 ## Examples
 
@@ -77,7 +84,9 @@ Shows what would be done without actually performing the duplication.
 ```bash
 roll duplicate my-project-dataonly --no-source
 ```
-Duplicates only the data (database, volumes) without copying source code.
+Duplicates only the data (database, volumes) and the environment configuration, without copying
+source code. The other configuration files (`app/etc/env.php`, `auth.json`, `composer.*`) come back
+from the backup.
 
 ### Force Overwrite
 ```bash
@@ -89,13 +98,15 @@ Overwrites an existing environment directory.
 
 The duplication process follows these steps:
 
-1. **Create Backup**: Creates a backup of the current environment's data
+1. **Create Backup**: Creates a backup of the current environment's data. This stops the current
+   environment, which is not started again
 2. **Setup Directory**: Creates new environment directory and copies source code
 3. **Copy Backup**: Transfers backup files to the new environment
-4. **Restore Data**: Restores database and volume data in the new environment
-5. **Generate Certificates**: Creates new SSL certificates for the new domain
-6. **Update URLs**: Updates database URLs to match the new environment
-7. **Start Environment**: Starts the new environment (unless `--no-start` is used)
+4. **Restore Data**: Restores database and volume data in the new environment, and signs a
+   certificate for the new domain
+5. **Update URLs**: Starts the new environment, waits until its database accepts connections (up to
+   120 seconds), and replaces the old domain with the new one in the stored URLs
+6. **Start Environment**: Starts the new environment (unless `--no-start` is used)
 
 ## Environment-Specific Behavior
 
@@ -103,8 +114,10 @@ The duplication process follows these steps:
 
 For Magento 2 environments, the duplication process includes:
 
-- Updates `core_config_data` table for base URLs
-- Updates `app/etc/env.php` configuration
+- Replaces the source domain (its `TRAEFIK_DOMAIN`) with the new one inside every `core_config_data`
+  value whose path matches `web/%url%`, in every scope. Each store keeps its own host:
+  `https://nl.<old>.test/` becomes `https://nl.<new>.test/`
+- Does the same replacement in `app/etc/env.php`
 - Runs post-duplication commands:
   - `app:config:import`
   - `setup:upgrade`
@@ -114,11 +127,14 @@ For Magento 2 environments, the duplication process includes:
 
 ### Magento 1
 
-Updates `core_config_data` table for base and secure URLs.
+The same domain replacement in `core_config_data` (`web/%url%` paths, every scope).
 
 ### WordPress
 
-Updates `wp_options` table for `home` and `siteurl` options.
+The same domain replacement in the `home` and `siteurl` rows of `wp_options`.
+
+A URL that does not contain the source domain (for example a production host left in an imported
+database) is left as it is, and a warning says so.
 
 ## Directory Structure
 
@@ -155,6 +171,7 @@ The duplication process includes robust error handling:
 - **Backup Verification**: Ensures backup creation succeeds before proceeding
 - **Step-by-Step**: Each step is validated before continuing
 - **Rollback**: Failed duplications can be cleaned up manually
+- **Copying**: `rsync` is used when it is installed, otherwise `tar`, with the same exclusions
 
 ## Best Practices
 
@@ -203,7 +220,7 @@ roll db connect
 **SSL certificate issues:**
 ```bash
 cd ../new-environment-name
-roll sign-certificate "*.new-environment-name.test"
+roll sign-certificate new-environment-name.test   # covers *.new-environment-name.test as well
 ```
 
 ## Performance Considerations
@@ -232,5 +249,5 @@ cd ../new-environment-name
 roll shell
 roll env logs
 roll magento cache:flush
-roll backup create
+roll backup
 ``` 

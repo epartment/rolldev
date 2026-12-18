@@ -8,7 +8,7 @@ RollDev provides powerful backup and restore capabilities for your development e
 
 The backup and restore system supports:
 - **Automatic Service Detection**: Detects all enabled services in your environment
-- **Multiple Compression Formats**: gzip, xz, lz4, or no compression
+- **Multiple Compression Formats**: gzip, xz, lz4, or no compression, compressed on the host
 - **Encryption Support**: GPG encryption with passphrase protection
 - **Progress Tracking**: Real-time progress indicators
 - **Integrity Verification**: Automatic checksum generation and verification
@@ -60,16 +60,16 @@ roll backup config                # Configuration files only
 ```bash
 # Compression options
 roll backup --compression=gzip    # Default compression
-roll backup --compression=xz      # High compression
-roll backup --compression=lz4     # Fast compression
+roll backup --compression=xz      # High compression (needs xz on the host)
+roll backup --compression=lz4     # Fast compression (needs lz4 on the host)
 roll backup --no-compression      # No compression
 
 # Include additional data
 roll backup --include-source      # Include source code
 roll backup --include-logs        # Include log files (excluded by default)
 
-# Encryption
-roll backup --encrypt=mypassword  # Encrypt with GPG
+# Encryption (see Encryption Support below)
+roll backup --encrypt             # Encrypt with GPG, passphrase prompted
 
 # Named backups
 roll backup --name="pre-upgrade" --description="Before major update"
@@ -80,6 +80,12 @@ roll backup --quiet
 # Retention management
 roll backup --retention=7         # Auto-cleanup after 7 days
 ```
+
+Compression runs on the machine that runs `roll`, not in a container, so `xz` and `lz4` must be
+installed there (`brew install xz lz4` on macOS); a missing tool is reported before the environment
+is stopped. The environment is stopped for a consistent copy and is not started again afterwards.
+If any enabled volume fails to back up, the backup stops and no archive is written, rather than
+producing an archive that silently lacks that volume.
 
 ### Management Commands
 
@@ -131,8 +137,8 @@ roll restore --dry-run
 # Force overwrite existing volumes
 roll restore --force
 
-# Decrypt encrypted backup
-roll restore --decrypt=mypassword
+# Decrypt encrypted backup (passphrase prompted, or from ROLL_BACKUP_PASSPHRASE)
+roll restore --decrypt
 
 # Quiet operation
 roll restore --quiet
@@ -143,6 +149,12 @@ roll restore --no-verify
 # Skip legacy migration
 roll restore --no-legacy-migration
 ```
+
+`--force` replaces an existing volume only once its archive has been extracted in full: the data
+is first unpacked into a temporary volume, and only then is the old volume removed and the new
+content copied in. A wrong passphrase, a damaged archive or a full disk therefore leaves the volume
+as it was. While it runs, the restore needs room for a second copy of the largest volume. An
+encrypted backup's passphrase is checked before the environment is stopped.
 
 ## Full Environment Restore
 
@@ -156,9 +168,6 @@ roll restore-full backup_envname_1672531200.tar.gz /path/to/newenv
 
 # Quiet forced restore of a specific archive
 roll restore-full --quiet --force backup_envname_1672531200.tar.gz /path/to/env
-
-# Restore encrypted backup with password
-roll restore-full --decrypt=mypassword backup_envname_1672531200.tar.gz /path/to/env
 
 # Restore encrypted backup with prompt
 roll restore-full --decrypt backup_envname_1672531200.tar.gz /path/to/newenv
@@ -185,6 +194,9 @@ RollDev creates organized backup archives with the following structure:
 ├── backup_envname_1672531200.tar.gz  # Final compressed archive
 └── latest.tar.gz -> backup_envname_1672531200.tar.gz
 ```
+
+`.roll/roll-env.yml` is archived as `config/.roll/roll-env.yml`. Backups made before that kept it
+at `config/roll-env.yml`; restore still puts that copy back in `.roll/`.
 
 ## Configuration Files
 
@@ -277,12 +289,11 @@ roll restore --dry-run
 ### Encrypted Backup for Production Data
 
 ```bash
-# Create encrypted backup
-roll backup --encrypt=secretpassword --compression=xz \
-  --name="production-data"
+# Create encrypted backup (prompts for the passphrase)
+roll backup --encrypt --compression=xz --name="production-data"
 
-# Restore encrypted backup
-roll restore --decrypt=secretpassword --backup-id=1672531200
+# Restore encrypted backup (prompts for the passphrase)
+roll restore --decrypt --backup-id=1672531200
 ```
 
 ## Automation
@@ -352,8 +363,8 @@ roll restore --force
 # Ensure GPG is installed
 which gpg
 
-# Verify passphrase
-roll restore --decrypt=yourpassword --dry-run
+# Check the passphrase without changing anything: a dry run decrypts one file
+roll restore --decrypt --dry-run
 ```
 
 ### Best Practices
@@ -368,11 +379,10 @@ roll restore --decrypt=yourpassword --dry-run
 
 ### Performance Tips
 
-1. **Exclude Logs**: Use `--exclude-logs` (default) to reduce backup size
+1. **Exclude Logs**: Log files are left out by default; `--include-logs` keeps them
 2. **Choose Compression**: Use `lz4` for speed, `xz` for size, `gzip` for balance
 3. **Selective Backups**: Backup only what you need with service selection
-4. **Parallel Operations**: Enable parallel operations for faster backups (default)
-5. **Local Storage**: Keep backups on fast local storage for quick access
+4. **Local Storage**: Keep backups on fast local storage for quick access
 
 ## Legacy Migration
 
@@ -389,17 +399,17 @@ This ensures seamless upgrades and backward compatibility with existing backup a
 RollDev supports GPG encryption for backup files using AES256 cipher with passphrase protection:
 
 ```bash
-# Create encrypted backup with explicit password
-roll backup --encrypt=mypassword
-
-# Create encrypted backup with interactive prompt (recommended)
+# Create encrypted backup with interactive prompt
 roll backup --encrypt
 
-# Restore encrypted backup with explicit password
-roll restore --decrypt=mypassword
+# Unattended: the passphrase from the environment
+ROLL_BACKUP_PASSPHRASE=... roll backup --encrypt --quiet
 
-# Restore encrypted backup with interactive prompt (recommended)
+# Restore encrypted backup with interactive prompt
 roll restore --decrypt
+
+# Unattended restore
+ROLL_BACKUP_PASSPHRASE=... roll restore --force --quiet
 
 # Automatic detection - encrypted backups prompt for password automatically
 roll restore 1672531200
@@ -407,22 +417,23 @@ roll restore 1672531200
 
 ## Encryption Behavior
 
-- **File Encryption**: All `.tar.gz` files are encrypted to `.tar.gz.gpg` format
+- **File Encryption**: Every file of the backup except its metadata is encrypted to `<file>.gpg`
 - **Checksum Updates**: Checksums are automatically recalculated for encrypted files
 - **Verification**: Integrity verification works seamlessly with encrypted backups
 - **Security**: Uses GPG with AES256 cipher and compression
 - **Auto-Detection**: Restore automatically detects encrypted backups and prompts for password
-- **Interactive Prompts**: Use `--encrypt` or `--decrypt` without password to avoid command history
+- **Passphrase Source**: `--encrypt`/`--decrypt` read `ROLL_BACKUP_PASSPHRASE` from the environment, or prompt when it is not set. The passphrase reaches `gpg` on a file descriptor, never on a command line
+- **Not From `.env.roll`**: `ROLL_BACKUP_PASSPHRASE` is only read from the environment `roll` was started with; a value in `.env.roll` is ignored, as that file is usually committed
 
 ## Security Best Practices
 
 ```bash
-# Recommended: Use interactive prompts to avoid passwords in command history
+# Recommended: prompts, or the environment variable for scripts
 roll backup --encrypt                    # Will prompt securely for password
-roll restore --decrypt                   # Will prompt securely for password
+ROLL_BACKUP_PASSPHRASE=... roll backup --encrypt --quiet
 
-# Avoid: Passwords visible in command history and process lists
-roll backup --encrypt=mysecretpassword   # NOT recommended for production
+# Avoid: the passphrase is visible in shell history and to every process on the machine
+roll backup --encrypt=mysecretpassword   # Still works, NOT recommended
 ```
 
 ## Troubleshooting Encryption
@@ -435,9 +446,6 @@ roll backup --encrypt --no-verify
 
 # Check GPG availability
 which gpg
-
-# Restore with explicit decryption
-roll restore --decrypt=password --backup-id=1672531200
 
 # Test decryption in dry-run mode
 roll restore --decrypt --dry-run

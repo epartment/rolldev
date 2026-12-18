@@ -13,7 +13,7 @@ roll backup config             # Configuration files only
 # Advanced backups
 roll backup --quiet                           # Silent operation
 roll backup --compression=xz                  # High compression
-roll backup --encrypt=password                # Encrypted backup
+roll backup --encrypt                         # Encrypted backup, passphrase prompted
 roll backup --include-source                  # Include source code
 roll backup --name="pre-upgrade"              # Named backup
 roll backup --retention=7                     # Auto-cleanup after 7 days
@@ -35,7 +35,7 @@ roll restore --dry-run                        # Preview only
 roll restore --force                          # Overwrite existing
 roll restore --services=db,redis              # Selective restore
 roll restore --no-config                      # Skip configuration
-roll restore --decrypt=password               # Decrypt backup
+roll restore --decrypt                        # Decrypt backup, passphrase prompted
 roll restore --quiet                          # Silent operation
 ```
 
@@ -44,11 +44,11 @@ roll restore --quiet                          # Silent operation
 # Restore into a new directory
 roll restore-full backup.tar.gz /path/newenv
 
-# Restore encrypted backup with password
-roll restore-full --decrypt=password backup.tar.gz /path/newenv
-
 # Restore encrypted backup with prompt
 roll restore-full --decrypt backup.tar.gz /path/newenv
+
+# Unattended: the passphrase from the environment
+ROLL_BACKUP_PASSPHRASE=... roll restore-full backup.tar.gz /path/newenv
 ```
 
 ## Common Use Cases
@@ -76,11 +76,15 @@ roll restore --services=db --force
 
 ### Production Data
 ```bash
-# Encrypted backup
-roll backup --encrypt=strongpassword --compression=xz
+# Encrypted backup (prompts for the passphrase)
+roll backup --encrypt --compression=xz
 
-# Restore encrypted backup
-roll restore --decrypt=strongpassword
+# Restore encrypted backup (prompts for the passphrase)
+roll restore --decrypt
+
+# Unattended: read the passphrase from the environment, not the command line
+ROLL_BACKUP_PASSPHRASE=... roll backup --encrypt --quiet
+ROLL_BACKUP_PASSPHRASE=... roll restore --force --quiet
 ```
 
 ## Backup Information
@@ -95,12 +99,11 @@ roll restore --decrypt=strongpassword
 - `mongodb` - MongoDB
 - `rabbitmq` - RabbitMQ
 - `varnish` - Varnish cache
-- `config` - Configuration files
 
 ### Compression Options
 - `gzip` - Default, good balance
-- `xz` - Best compression, slower
-- `lz4` - Fastest, larger files
+- `xz` - Best compression, slower (needs `xz` on the host)
+- `lz4` - Fastest, larger files (needs `lz4` on the host: `brew install lz4` on macOS)
 - `none` - No compression
 
 ### File Locations
