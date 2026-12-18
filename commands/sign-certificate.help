@@ -9,5 +9,10 @@ ROLL_USAGE=$(cat <<EOF
 
 \033[33mOptions:\033[0m
   -h, --help        Display this help menu
+
+\033[33mDescription:\033[0m
+  Signs one certificate covering each hostname and its wildcard (*.hostname) with
+  the local Root CA. The Root CA only issues for .test domains and ROLL_SERVICE_DOMAIN;
+  browsers reject a certificate for any other hostname.
 EOF
 )
