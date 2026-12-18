@@ -70,6 +70,47 @@ function rollCaPermittedDomains() {
   '
 }
 
+## The DNS names a newly created root CA permits, one per line (the DNS part of rollCaNameConstraints).
+function rollCaIntendedDomains() {
+  local constraints entry entries
+  constraints="$(rollCaNameConstraints)" || return 1
+  IFS=',' read -r -a entries <<< "${constraints}"
+  for entry in "${entries[@]}"; do
+    if [[ "${entry}" == permitted\;DNS:* ]]; then
+      echo "${entry#permitted;DNS:}"
+    fi
+  done
+}
+
+## The names in one certificate's SANs (rollCertificateSans format) that a CA with the given permitted
+## DNS names may not issue for, space-separated. IP addresses are always outside: the CA excludes them.
+## usage: rollSansOutside <sans> <permitted domains>
+function rollSansOutside() {
+  local sans="$1" permitted="$2" san outside="" sans_list
+  IFS=',' read -r -a sans_list <<< "${sans}"
+  for san in "${sans_list[@]}"; do
+    if [[ "${san}" == IP:* ]]; then
+      outside+=" ${san#IP:}"
+    elif [[ "${san}" == DNS:* ]] && ! isNamePermittedByRollCa "${san#DNS:}" "${permitted}"; then
+      outside+=" ${san#DNS:}"
+    fi
+  done
+  echo "${outside# }"
+}
+
+## Every certificate under ~/.roll/ssl/certs with names a newly created CA could not issue for, one
+## "<certificate>: <names>" line each.
+function rollCertificatesOutsideNewCa() {
+  local permitted cert outside
+  permitted="$(rollCaIntendedDomains)" || return 1
+  for cert in "${ROLL_SSL_DIR}/certs/"*.crt.pem; do
+    [[ -f "${cert}" ]] || continue
+    outside="$(rollSansOutside "$(rollCertificateSans "${cert}")" "${permitted}")"
+    [[ -n "${outside}" ]] && echo "${cert##*/}: ${outside}"
+  done
+  return 0
+}
+
 ## Succeeds when a CA with the given permitted DNS names (rollCaPermittedDomains, one per line) may
 ## issue a certificate for the given name or a wildcard of it. An empty list means unconstrained.
 ## usage: isNamePermittedByRollCa <name> <permitted domains>
@@ -248,7 +289,7 @@ function isRollTraefikRunning() {
 ## Re-sign every certificate under ~/.roll/ssl/certs with the current root CA, keeping its key and its
 ## names, and warn about names the new CA may not issue for. Writes openssl's output to the given log.
 function resignRollCertificates() {
-  local log="$1" cert name sans san sans_list outside permitted
+  local log="$1" cert name sans outside permitted
   permitted="$(rollCaPermittedDomains)" || return 1
   for cert in "${ROLL_SSL_DIR}/certs/"*.crt.pem; do
     [[ -f "${cert}" ]] || continue
@@ -267,15 +308,9 @@ function resignRollCertificates() {
       return 1
     fi
 
-    outside=""
-    IFS=',' read -r -a sans_list <<< "${sans}"
-    for san in "${sans_list[@]}"; do
-      if [[ "${san}" == DNS:* ]] && ! isNamePermittedByRollCa "${san#DNS:}" "${permitted}"; then
-        outside+=" ${san#DNS:}"
-      fi
-    done
+    outside="$(rollSansOutside "${sans}" "${permitted}")"
     if [[ -n "${outside}" ]]; then
-      warning "Certificate ${name} covers names the root CA may not issue for (${outside# });" \
+      warning "Certificate ${name} covers names the root CA may not issue for (${outside});" \
         "browsers will reject it for those names."
     fi
   done
@@ -307,8 +342,8 @@ function replaceRollCaTrust() {
 
 ## Put the backed-up CA and certificates back, and the old CA back into the trust store.
 function rollbackRollCa() {
-  local backup="$1" new_sha1
-  trap - INT TERM
+  local backup="$1" new_sha1 failed
+  trap '' INT TERM
   error "Replacing the root CA failed; restoring the previous CA and certificates."
 
   if [[ -f "${ROLL_CA_CERT}" ]] && ! cmp -s "${ROLL_CA_CERT}" "${backup}/rootca/certs/ca.cert.pem"; then
@@ -335,12 +370,22 @@ function rollbackRollCa() {
     esac
   fi
 
-  rm -rf "${ROLL_CA_DIR}" "${ROLL_SSL_DIR}/certs"
-  cp -Rp "${backup}/rootca" "${ROLL_CA_DIR}"
-  if [[ -d "${backup}/certs" ]]; then
-    cp -Rp "${backup}/certs" "${ROLL_SSL_DIR}/certs"
+  ## Move the half-replaced files aside and rename the backup back: the backup lives in the same
+  ## directory, so each step is a rename and the previous CA is never deleted before it is back.
+  failed="${backup}/failed"
+  if ! mkdir -p "${failed}" \
+    || { [[ -e "${ROLL_CA_DIR}" ]] && ! mv "${ROLL_CA_DIR}" "${failed}/rootca"; } \
+    || { [[ -e "${ROLL_SSL_DIR}/certs" ]] && ! mv "${ROLL_SSL_DIR}/certs" "${failed}/certs"; } \
+    || ! mv "${backup}/rootca" "${ROLL_CA_DIR}" \
+    || { [[ -d "${backup}/certs" ]] && ! mv "${backup}/certs" "${ROLL_SSL_DIR}/certs"; }
+  then
+    trap - INT TERM
+    error "Could not put the previous CA back. It is in ${backup}: move rootca and certs from there" \
+      "back into ${ROLL_SSL_DIR}."
+    return 1
   fi
   rm -rf "${backup}"
+  trap - INT TERM
   secureRollCaKey
 }
 
@@ -422,6 +467,14 @@ function ensureRollCa() {
     if [[ "${regenerate}" == "--regenerate" ]]; then
       migrateRollCa "${reason}" || fatal "The root CA was not replaced."
       rm -f "${ROLL_CA_MIGRATION_PENDING}"
+    elif [[ -n "${reason}" ]] && isInteractive && [[ -n "$(rollCertificatesOutsideNewCa)" ]]; then
+      ## A constrained CA would break these certificates, so replacing it is the user's call
+      warning "The RollDev root CA ${reason}, so its key can issue certificates this machine trusts for" \
+        "any website. It was not replaced automatically, because a CA limited to .test and" \
+        "ROLL_SERVICE_DOMAIN could not issue these existing certificates, and browsers would reject" \
+        "them for the names listed:"
+      rollCertificatesOutsideNewCa | while IFS= read -r line; do warning "  ${line}"; done
+      warning "Move those sites to .test names, then run 'roll install --regenerate-ca'."
     elif [[ -n "${reason}" ]] && isInteractive; then
       if migrateRollCa "${reason}"; then
         rm -f "${ROLL_CA_MIGRATION_PENDING}"
