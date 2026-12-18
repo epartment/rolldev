@@ -5,7 +5,7 @@
 ## roll's own parser stops at the first dash-prefixed argument and leaves ROLL_PARAMS empty.
 ## Parse flags from "$@", and render help by sourcing usage.cmd - re-invoking
 ## `roll image-cleanup --help` would land right back here and fork until killed.
-CLEANUP_DRY_RUN=0
+cleanupDryRun=0
 
 if (( ${#ROLL_PARAMS[@]} > 0 )); then
     fatal "Unsupported argument ${ROLL_PARAMS[0]}"
@@ -17,7 +17,7 @@ while (( "$#" )); do
             source "${ROLL_DIR}/commands/usage.cmd"
             ;;
         --dry-run)
-            CLEANUP_DRY_RUN=1
+            cleanupDryRun=1
             ;;
         *)
             fatal "Unsupported argument $1"
@@ -29,14 +29,16 @@ done
 assertDockerRunning
 
 ## ROLL_IMAGE_REPOSITORY decides which images are roll's; this command is host-wide, so only the
-## global configuration applies, loaded in the same order loadRollConfig uses
+## global configuration applies, loaded in the same order loadRollConfig uses. A value from neither
+## file or the environment falls back to the schema default rather than a second copy of it here.
 initConfigSchema
 for globalConfig in "${ROLL_HOME_DIR}/.env.roll" "${ROLL_HOME_DIR}/.env"; do
     if [[ -f "${globalConfig}" ]]; then
         loadConfigFromFile "${globalConfig}" "false" "global"
     fi
 done
-ROLL_IMAGE_REPOSITORY="$(getConfig ROLL_IMAGE_REPOSITORY "ghcr.io/epartment/roll")"
+ROLL_IMAGE_REPOSITORY="$(getConfig ROLL_IMAGE_REPOSITORY)"
+[[ -n "${ROLL_IMAGE_REPOSITORY}" ]] || setConfigDefault ROLL_IMAGE_REPOSITORY
 
 recordRollImageIds
 
@@ -69,7 +71,7 @@ printf '%s\n' "${cleanupListing[@]}"
 echo ""
 info "Sizes include layers images share with each other, so the space freed can be less than their sum."
 
-if [[ ${CLEANUP_DRY_RUN} -eq 1 ]]; then
+if (( cleanupDryRun == 1 )); then
     info "Dry run: ${supersededCount} superseded and ${unusedCount} unused image(s) would be removed."
     exit 0
 fi
