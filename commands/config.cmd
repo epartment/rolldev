@@ -2,22 +2,47 @@
 [[ ! ${ROLL_DIR} ]] && >&2 echo -e "\033[31mThis script is not intended to be run directly!\033[0m" && exit 1
 
 if (( ${#ROLL_PARAMS[@]} == 0 )) || [[ "${ROLL_PARAMS[0]}" == "help" ]]; then
-  roll config --help || exit $? && exit $?
+  source "${ROLL_DIR}/commands/usage.cmd"
 fi
+
+## Set ROLL_ENV_PATH and config_file for the project the working directory belongs to, or end the
+## command when there is none.
+function requireProject() {
+  ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)" || fatal "Not in a Roll project directory"
+  config_file="${ROLL_ENV_PATH}/.env.roll"
+}
+
+## requireProject, then load the project's configuration. Its output, the unpinned-versions
+## advisory included, is dropped: the sub-commands report on the configuration themselves.
+function requireProjectConfig() {
+  requireProject
+  loadRollConfig "${ROLL_ENV_PATH}" >/dev/null 2>&1 || fatal "Failed to load configuration from ${config_file}"
+}
+
+## printSchemaGroup <title> <key regex> [excluded key regex]
+## Print the schema entries whose keys match the regex and not the exclusion.
+function printSchemaGroup() {
+  local title="$1" include="$2" exclude="${3:-}" i=0 key=""
+
+  printf '\033[36m%s:\033[0m\n' "${title}"
+  while [[ $i -lt ${#ROLL_CONFIG_SCHEMA_KEYS[@]} ]]; do
+    key="${ROLL_CONFIG_SCHEMA_KEYS[$i]}"
+    if [[ "$key" =~ $include ]] && [[ -z "$exclude" || ! "$key" =~ $exclude ]]; then
+      printf "  %-30s %s\n" "$key" "${ROLL_CONFIG_SCHEMA_VALUES[$i]}"
+    fi
+    i=$((i + 1))
+  done
+}
+
+## Fatal unless the service has an entry in the image catalog (utils/images.sh).
+function assertImageService() {
+  isImageService "$1" || fatal "Unknown service: $1. Available services: $(imageServiceSlugs | tr '\n' ' ')"
+}
 
 ## Sub-command execution
 case "${ROLL_PARAMS[0]}" in
     show)
-        # Try to load configuration if in a project directory
-        if ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)"; then
-            loadRollConfig "${ROLL_ENV_PATH}" >/dev/null 2>&1 || {
-                error "Failed to load configuration from ${ROLL_ENV_PATH}/.env.roll"
-                exit 1
-            }
-        else
-            warning "Not in a Roll project directory"
-            exit 1
-        fi
+        requireProjectConfig
         
         # Filter configuration if specified
         filter="${ROLL_PARAMS[1]:-}"
@@ -28,17 +53,13 @@ case "${ROLL_PARAMS[0]}" in
         config_file="${ROLL_PARAMS[1]:-}"
         
         if [[ -z "$config_file" ]]; then
-            if ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)"; then
-                config_file="${ROLL_ENV_PATH}/.env.roll"
-            else
-                error "No configuration file specified and not in a Roll project directory"
-                exit 1
-            fi
+            ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)" \
+                || fatal "No configuration file specified and not in a Roll project directory"
+            config_file="${ROLL_ENV_PATH}/.env.roll"
         fi
         
         if [[ ! -f "$config_file" ]]; then
-            error "Configuration file not found: $config_file"
-            exit 1
+            fatal "Configuration file not found: $config_file"
         fi
         
         info "Validating configuration: $config_file"
@@ -48,38 +69,26 @@ case "${ROLL_PARAMS[0]}" in
             
             # Also check for conflicts if we can load the config
             if loadRollConfig "$(dirname "$config_file")" >/dev/null 2>&1; then
-                if checkConfigConflicts >/dev/null 2>&1; then
+                if checkConfigConflicts; then
                     success "No configuration conflicts detected"
                 else
-                    warning "Configuration conflicts detected (see above)"
-                    exit 1
+                    fatal "Configuration conflicts detected (see above)"
                 fi
             fi
         else
-            error "Configuration validation failed"
-            exit 1
+            fatal "Configuration validation failed"
         fi
         ;;
         
     conflicts)
-        # Check for configuration conflicts
-        if ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)"; then
-            loadRollConfig "${ROLL_ENV_PATH}" >/dev/null 2>&1 || {
-                error "Failed to load configuration from ${ROLL_ENV_PATH}/.env.roll"
-                exit 1
-            }
-        else
-            error "Not in a Roll project directory"
-            exit 1
-        fi
+        requireProjectConfig
         
         info "Checking for configuration conflicts..."
         
         if checkConfigConflicts; then
             success "No configuration conflicts detected"
         else
-            error "Configuration conflicts detected (see above)"
-            exit 1
+            fatal "Configuration conflicts detected (see above)"
         fi
         ;;
         
@@ -87,89 +96,27 @@ case "${ROLL_PARAMS[0]}" in
         # Display configuration schema
         initConfigSchema
         
-        echo -e "\033[33mRoll Configuration Schema:\033[0m"
+        printf '\033[33m%s\033[0m\n\n' "Roll Configuration Schema:"
+        printSchemaGroup "Core Configuration" '^ROLL_ENV_(NAME|TYPE|SUBT)$'
         echo ""
-        
-        # Group configurations by category
-        echo -e "\033[36mCore Configuration:\033[0m"
-        i=0
-        while [[ $i -lt ${#ROLL_CONFIG_SCHEMA_KEYS[@]} ]]; do
-            key="${ROLL_CONFIG_SCHEMA_KEYS[$i]}"
-            value="${ROLL_CONFIG_SCHEMA_VALUES[$i]}"
-            case "$key" in
-                ROLL_ENV_NAME|ROLL_ENV_TYPE|ROLL_ENV_SUBT)
-                    printf "  %-30s %s\n" "$key" "$value"
-                    ;;
-            esac
-            i=$((i + 1))
-        done
-        
+        printSchemaGroup "Service Toggles" \
+            '^ROLL_(NGINX|DB|REDIS|DRAGONFLY|VALKEY|VARNISH|ELASTICSEARCH|OPENSEARCH|ELASTICVUE|RABBITMQ|MONGODB|BROWSERSYNC|PUBLISH_PORTS|SELENIUM|TEST_DB|ALLURE|MAGEPACK|INCLUDE_GIT)' \
+            '_VERSION$'
         echo ""
-        echo -e "\033[36mService Toggles:\033[0m"
-        i=0
-        while [[ $i -lt ${#ROLL_CONFIG_SCHEMA_KEYS[@]} ]]; do
-            key="${ROLL_CONFIG_SCHEMA_KEYS[$i]}"
-            value="${ROLL_CONFIG_SCHEMA_VALUES[$i]}"
-            if [[ "$key" =~ ^ROLL_(NGINX|DB|REDIS|DRAGONFLY|VALKEY|VARNISH|ELASTICSEARCH|OPENSEARCH|ELASTICVUE|RABBITMQ|MONGODB|BROWSERSYNC|PUBLISH_PORTS|SELENIUM|TEST_DB|ALLURE|MAGEPACK|INCLUDE_GIT) ]] && [[ ! "$key" =~ _VERSION$ ]]; then
-                printf "  %-30s %s\n" "$key" "$value"
-            fi
-            i=$((i + 1))
-        done
-        
+        printSchemaGroup "PHP/Node/Composer Configuration" \
+            '^(PHP_|COMPOSER_|NODE_|XDEBUG)|^ROLL_(NODE_PACKAGE_MANAGER|YARN_INSTEAD_OF_GULP)$'
         echo ""
-        echo -e "\033[36mPHP/Node/Composer Configuration:\033[0m"
-        i=0
-        while [[ $i -lt ${#ROLL_CONFIG_SCHEMA_KEYS[@]} ]]; do
-            key="${ROLL_CONFIG_SCHEMA_KEYS[$i]}"
-            value="${ROLL_CONFIG_SCHEMA_VALUES[$i]}"
-            if [[ "$key" =~ ^(PHP_|COMPOSER_|NODE_) ]] || [[ "$key" =~ ^XDEBUG ]] \
-                || [[ "$key" =~ ^ROLL_(NODE_PACKAGE_MANAGER|YARN_INSTEAD_OF_GULP)$ ]]; then
-                printf "  %-30s %s\n" "$key" "$value"
-            fi
-            i=$((i + 1))
-        done
-        
+        printSchemaGroup "Database Configuration" '^(DB_|MYSQL_|MARIADB_)'
         echo ""
-        echo -e "\033[36mDatabase Configuration:\033[0m"
-        i=0
-        while [[ $i -lt ${#ROLL_CONFIG_SCHEMA_KEYS[@]} ]]; do
-            key="${ROLL_CONFIG_SCHEMA_KEYS[$i]}"
-            value="${ROLL_CONFIG_SCHEMA_VALUES[$i]}"
-            if [[ "$key" =~ ^(DB_|MYSQL_|MARIADB_) ]]; then
-                printf "  %-30s %s\n" "$key" "$value"
-            fi
-            i=$((i + 1))
-        done
-        
+        printSchemaGroup "Service Version Configuration" '(_VERSION|_JAVA_OPTS)$' \
+            '^(PHP_|DB_|MYSQL_|MARIADB_|NODE_|XDEBUG_|COMPOSER_)'
         echo ""
-        echo -e "\033[36mService Version Configuration:\033[0m"
-        i=0
-        while [[ $i -lt ${#ROLL_CONFIG_SCHEMA_KEYS[@]} ]]; do
-            key="${ROLL_CONFIG_SCHEMA_KEYS[$i]}"
-            value="${ROLL_CONFIG_SCHEMA_VALUES[$i]}"
-            if [[ "$key" =~ (_VERSION|_JAVA_OPTS)$ ]] && [[ ! "$key" =~ ^(PHP_|DB_|MYSQL_|MARIADB_|NODE_|XDEBUG_|COMPOSER_) ]]; then
-                printf "  %-30s %s\n" "$key" "$value"
-            fi
-            i=$((i + 1))
-        done
-        
-        echo ""
-        echo -e "\033[36mTraefik/Network Configuration:\033[0m"
-        i=0
-        while [[ $i -lt ${#ROLL_CONFIG_SCHEMA_KEYS[@]} ]]; do
-            key="${ROLL_CONFIG_SCHEMA_KEYS[$i]}"
-            value="${ROLL_CONFIG_SCHEMA_VALUES[$i]}"
-            if [[ "$key" =~ ^TRAEFIK_ ]]; then
-                printf "  %-30s %s\n" "$key" "$value"
-            fi
-            i=$((i + 1))
-        done
+        printSchemaGroup "Traefik/Network Configuration" '^TRAEFIK_'
         ;;
         
     set)
         if [[ ${#ROLL_PARAMS[@]} -lt 3 ]]; then
-            error "Usage: roll config set <key> <value>"
-            exit 1
+            fatal "Usage: roll config set <key> <value>"
         fi
         
         key="${ROLL_PARAMS[1]}"
@@ -178,17 +125,10 @@ case "${ROLL_PARAMS[0]}" in
         # Validate the configuration value
         initConfigSchema
         if ! validateConfigValue "$key" "$value"; then
-            error "Invalid value for $key: $value"
-            exit 1
+            fatal "Invalid value for $key: $value"
         fi
         
-        # Find configuration file
-        if ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)"; then
-            config_file="${ROLL_ENV_PATH}/.env.roll"
-        else
-            error "Not in a Roll project directory"
-            exit 1
-        fi
+        requireProject
         
         ## Backs up, then rewrites the key in place, uncomments a commented one, or appends it -
         ## see writeEnvRollValue in utils/config.sh
@@ -200,8 +140,7 @@ case "${ROLL_PARAMS[0]}" in
         
     get)
         if [[ ${#ROLL_PARAMS[@]} -lt 2 ]]; then
-            error "Usage: roll config get <key> [default]"
-            exit 1
+            fatal "Usage: roll config get <key> [default]"
         fi
         
         key="${ROLL_PARAMS[1]}"
@@ -209,10 +148,8 @@ case "${ROLL_PARAMS[0]}" in
         
         # Load configuration if in project directory
         if ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)"; then
-            loadRollConfig "${ROLL_ENV_PATH}" >/dev/null 2>&1 || {
-                error "Failed to load configuration"
-                exit 1
-            }
+            loadRollConfig "${ROLL_ENV_PATH}" >/dev/null 2>&1 \
+                || fatal "Failed to load configuration from ${ROLL_ENV_PATH}/.env.roll"
         fi
         
         value="$(getConfig "$key" "$default_value")"
@@ -227,20 +164,10 @@ case "${ROLL_PARAMS[0]}" in
         ## No --dry-run flag: `config` is not on bin/roll's ROLL_CMD_ANYARGS list, so any
         ## dash-prefixed argument is rejected before this file is even sourced. check-pins is the
         ## read-only form.
-        if ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)"; then
-            config_file="${ROLL_ENV_PATH}/.env.roll"
-        else
-            error "Not in a Roll project directory"
-            exit 1
-        fi
-
         ## loadRollConfig populates ROLL_MISSING_PINS and then fills those variables in with the
         ## legacy defaults, so the list must be read from that load - re-collecting afterwards
         ## would always come back empty.
-        loadRollConfig "${ROLL_ENV_PATH}" >/dev/null 2>&1 || {
-            error "Failed to load configuration from ${config_file}"
-            exit 1
-        }
+        requireProjectConfig
 
         if (( ${#ROLL_MISSING_PINS[@]} == 0 )); then
             success "Every enabled service already has its version pinned."
@@ -259,19 +186,18 @@ case "${ROLL_PARAMS[0]}" in
             exit 1
         fi
 
-        cp "${config_file}" "${config_file}.backup.$(date +%Y%m%d_%H%M%S)"
-        printf '\n# Version pins added by `roll config fix-pins`. These are the versions this project\n' >> "${config_file}"
-        printf '# was already running; change them deliberately, not by upgrading roll.\n' >> "${config_file}"
-
+        ## writeEnvRollValue takes one backup for the whole run and replaces a commented `#KEY=`
+        ## line the environment type template shipped, rather than adding a second answer for it
         i=0
         while [[ $i -lt ${#ROLL_MISSING_PINS[@]} ]]; do
             key="${ROLL_MISSING_PINS[$i]}"
             value="$(getRunningVersion "${key}")"
-            echo "${key}=${value}" >> "${config_file}"
+            writeEnvRollValue "${config_file}" "${key}" "${value}" || exit 1
             success "Pinned ${key}=${value}"
             i=$((i + 1))
         done
         success "Wrote ${#ROLL_MISSING_PINS[@]} pin(s) to ${config_file}"
+        info "Backup: ${ROLL_CONFIG_WRITE_BACKUP}"
         ;;
 
     versions)
@@ -279,22 +205,12 @@ case "${ROLL_PARAMS[0]}" in
         ## which needs no network; with a service it lists that service's published versions on
         ## stdout, one per line, so it can be piped. Everything explanatory goes to stderr via the
         ## messaging helpers, keeping stdout parseable.
-        if ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)"; then
-            config_file="${ROLL_ENV_PATH}/.env.roll"
-        else
-            error "Not in a Roll project directory"
-            exit 1
-        fi
-
-        loadRollConfig "${ROLL_ENV_PATH}" >/dev/null 2>&1 || {
-            error "Failed to load configuration from ${config_file}"
-            exit 1
-        }
+        requireProjectConfig
 
         service="${ROLL_PARAMS[1]:-}"
 
         if [[ -z "${service}" ]]; then
-            echo -e "\033[33mService versions pinned by ${config_file}:\033[0m"
+            printf "\033[33m%s\033[0m\n" "Service versions pinned by ${config_file}:"
             echo ""
             showServiceVersions
             echo ""
@@ -302,11 +218,7 @@ case "${ROLL_PARAMS[0]}" in
             exit 0
         fi
 
-        if ! isImageService "${service}"; then
-            error "Unknown service: ${service}"
-            echo "Available services: $(imageServiceSlugs | tr '\n' ' ')"
-            exit 1
-        fi
+        assertImageService "${service}"
 
         version_key="$(versionKeyForService "${service}")"
         current="$(getConfig "${version_key}" "")"
@@ -345,37 +257,22 @@ case "${ROLL_PARAMS[0]}" in
         ## Positional arguments only: `config` is not on bin/roll's ROLL_CMD_ANYARGS list, so a
         ## dash-prefixed argument never reaches this file. The non-interactive form is
         ## `roll config version <service> <version>`.
-        if ROLL_ENV_PATH="$(locateEnvPath 2>/dev/null)"; then
-            config_file="${ROLL_ENV_PATH}/.env.roll"
-        else
-            error "Not in a Roll project directory"
-            exit 1
-        fi
-
-        loadRollConfig "${ROLL_ENV_PATH}" >/dev/null 2>&1 || {
-            error "Failed to load configuration from ${config_file}"
-            exit 1
-        }
+        requireProjectConfig
 
         service="${ROLL_PARAMS[1]:-}"
 
         ## Choosing the service touches no network, so a machine that cannot reach the registry
         ## still gets this far and then fails about the registry rather than about the prompt.
         if [[ -z "${service}" ]]; then
-            echo -e "\033[33mService versions pinned by ${config_file}:\033[0m"
+            printf "\033[33m%s\033[0m\n" "Service versions pinned by ${config_file}:"
             echo ""
             showServiceVersions
             echo ""
-            # shellcheck disable=SC2046
             promptChoose service "roll config version <service> <version>" \
                 "Which service's version do you want to change?" $(imageServiceSlugs)
         fi
 
-        if ! isImageService "${service}"; then
-            error "Unknown service: ${service}"
-            echo "Available services: $(imageServiceSlugs | tr '\n' ' ')"
-            exit 1
-        fi
+        assertImageService "${service}"
 
         version_key="$(versionKeyForService "${service}")"
         version_source="$(imageCatalogField "${service}" source)"
@@ -407,14 +304,12 @@ case "${ROLL_PARAMS[0]}" in
 
             if [[ -z "${selected}" ]]; then
                 if [[ -z "${available}" ]]; then
-                    error "No published versions found for ${service}."
-                    exit 1
+                    fatal "No published versions found for ${service}."
                 fi
 
                 [[ -n "${current}" ]] && info "${version_key} is currently ${current}"
-                # shellcheck disable=SC2046
                 promptChoose selected "roll config version ${service} <version>" \
-                    "Which version of ${service} should ${ROLL_ENV_NAME} run?" $(printf '%s\n' "${available}")
+                    "Which version of ${service} should ${ROLL_ENV_NAME} run?" ${available}
             fi
         fi
 
@@ -422,8 +317,7 @@ case "${ROLL_PARAMS[0]}" in
         ## the registry lookup below so a malformed value is rejected on its own terms rather than
         ## first drawing a puzzling "not a published version" warning.
         if [[ ! "${selected}" =~ ^[0-9][0-9a-zA-Z._-]*$ ]]; then
-            error "\"${selected}\" is not a valid version for ${version_key}."
-            exit 1
+            fatal "\"${selected}\" is not a valid version for ${version_key}."
         fi
 
         ## A version given on the command line is not checked the way a picked one is, so say when
@@ -460,8 +354,7 @@ case "${ROLL_PARAMS[0]}" in
             warning "The existing database volume was written by ${db_distribution} and ${service} will not read it."
             warning "Dump the database first, then recreate the volume (\`roll env down -v\`) and import it again."
             if ! promptConfirm "roll config set DB_DISTRIBUTION ${service}" "Switch DB_DISTRIBUTION to ${service}?"; then
-                error "Cancelled; nothing was written."
-                exit 1
+                fatal "Cancelled; nothing was written."
             fi
             writeEnvRollValue "${config_file}" DB_DISTRIBUTION "${service}" || exit 1
             success "DB_DISTRIBUTION=${service}"
@@ -487,8 +380,6 @@ case "${ROLL_PARAMS[0]}" in
         ;;
 
     *)
-        error "Unknown config command: ${ROLL_PARAMS[0]}"
-        echo "Available commands: show, validate, conflicts, schema, set, get, version, versions, check-pins, fix-pins"
-        exit 1
+        fatal "Unknown config command: ${ROLL_PARAMS[0]}. Available commands: show, validate, conflicts, schema, set, get, version, versions, check-pins, fix-pins"
         ;;
 esac 
