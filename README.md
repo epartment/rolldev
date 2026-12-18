@@ -743,6 +743,47 @@ Ways to fix it, cheapest first:
    look up the Traefik address only for `up`, and read all four fields in one `docker ps` in
    `commands/status.cmd`. Not tried, apart from the timings above.
 
+*Before step 2: a second load in one process corrupts pinned versions.* This is a correctness defect
+in its own right, and it blocks step 2. `loadRollConfig` clears `ROLL_PROJECT_CONFIG_KEYS`
+(`utils/config.sh:367`), but `loadConfigFromFile` returns early for a file it has already read
+(`utils/config.sh:274-276`), so the list stays empty. `applyVersionPinFallbacks`
+(`utils/config.sh:778`) then treats every service as unpinned and overwrites the pinned versions with
+the legacy defaults, and prints the unpinned-versions advisory. **Verified** in a `magento2` project by
+sourcing the utils and calling `loadEnvConfig` twice: `OPENSEARCH_VERSION` went from 2.19 to 2.5,
+`RABBITMQ_VERSION` from 3.8 to 3.11. Today it is reachable where `commands/usage.cmd:8` loads again
+after a command already did (`roll env --help`, and the same for `db`, `redis`, `copytocontainer`). A
+step 2 that loads in the main shell and leaves the commands' own `loadEnvConfig` calls in place
+would hit it on every command. The fix that serves both is to make a repeat load of the same project
+a no-op, and to make a deliberate reload, such as after `restore` rewrites `.env.roll`, reset the
+loader's state first. Resetting on every call is also correct, but it keeps every repeat load at full
+price.
+
+*A test net for step 1.* Step 1 rewrites the lookups in `utils/config.sh`, and nothing in CI loads
+the configuration beyond `env-init` plus `config validate`. Docker-free smoke checks belong in the
+same change: pins survive two loads, a version set only in the global file still counts as
+unpinned, the `magento2` type defaults switch on Varnish, a search engine and RabbitMQ without
+overriding an explicit `0`, and `locateEnvPath` resolves a relative `.env.roll` symlink.
+
+*Code that the same fixes rewrite, with defects of its own.* These were reported by a code review
+and traced from the source; none of them was run here (*unverified*):
+
+| Fix | Same code | Defect to fix with it |
+|---|---|---|
+| Step 3, `db` | `commands/db.cmd:25-31` | The container's `MYSQL_*` values are passed through `eval` on the host, so a value containing `'` breaks every `roll db` subcommand. Read them with a `key=value` loop instead. |
+| Step 4, `locateEnvPath` handed to nested calls | `utils/env.sh:21-29` | A relative `.env.roll` symlink is resolved against the working directory instead of the link's directory, so from two levels below a sub-stack it finds the wrong project. |
+| Step 5, the SSH agent socket | `commands/env.cmd:255-258` | The block runs for the `local` type too, which has no php-fpm container (`commands/env.cmd:35-37`), so on macOS `env up` would end non-zero after a successful start. |
+| Step 5, the SSH agent socket | `utils/config.sh:833-835`, `environments/includes/php-fpm.base.yml:26,49` | On Linux the container only gets the right `SSH_AUTH_SOCK` when the host uid is 1000, and on WSL never. |
+| Step 5, the Mutagen block | `commands/env.cmd:226-245` | M14: a rewrite that reads `mutagen sync list` once has to match `Connected: Yes`, or it keeps rebuilding the sync. |
+
+*Smaller repeats, not measured.* `describe.cmd:246` runs a fresh `docker ps -a` although lines 51-59
+already read every container's state. `copyfromcontainer.cmd` looks the container up through a
+nested `roll env ps` at each of its call sites (lines 20-77) where `copytocontainer.cmd:36` does it
+once. `composer.help`, `node.help`, `npm.help`, `magento2/magento.help` and `wordpress/wp.help` start
+`roll cli` while their help is being built, to embed the tool's own help: `roll magento --help`
+took 3.45 s. That is intended, and only gets faster with M13 itself. `commands/has-command.cmd:16`
+looks redundant, but it is the only registry build in the main shell, because the one in `bin/roll`
+ran inside `$(…)`; keeping `findCommand` out of a subshell is what removes the second build.
+
 Until then, a script that makes many container calls can do step 3 itself; see
 [Troubleshooting](#troubleshooting).
 
