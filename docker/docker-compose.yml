@@ -13,7 +13,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.http.routers.traefik.tls=true
-      - traefik.http.routers.traefik.rule=Host(`traefik.${ROLL_SERVICE_DOMAIN:-roll.test}`)
+      - traefik.http.routers.traefik.rule=Host(`traefik.${ROLL_SERVICE_DOMAIN}`)
       - traefik.http.routers.traefik.service=api@internal
     restart: ${ROLL_RESTART_POLICY:-always}
 
@@ -24,21 +24,21 @@ services:
       - "127.0.0.1:53:53/udp"
     environment:
       ROLL_DNSMASQ_CONF: |-
-        #dnsmasq config, for a complete example, see:
-        #  http://oss.segetech.com/intra/srv/dnsmasq.conf
+        # dnsmasq config, for a complete example, see:
+        #   http://oss.segetech.com/intra/srv/dnsmasq.conf
 
-        #log all dns queries (enable as-needed for debugging purposes)
+        # log all dns queries (enable as-needed for debugging purposes)
         # log-queries
 
-        #dont use hosts nameservers
+        # don't use the host's nameservers
         no-resolv
 
-        #use cloudflare as default nameservers, prefer 1^4
+        # use cloudflare as default nameservers, preferring 1.0.0.1
         server=${ROLL_DNSMASQ_NS1:-1.0.0.1}
         server=${ROLL_DNSMASQ_NS2:-1.1.1.1}
         strict-order
 
-        #explicitly define host-ip mappings
+        # explicitly define host-ip mappings
         address=/.test/127.0.0.1
         ${ROLL_DNSMASQ_CONF_ADDITIONAL:-}
 
@@ -49,7 +49,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.http.routers.dnsmasq.tls=true
-      - traefik.http.routers.dnsmasq.rule=Host(`dnsmasq.${ROLL_SERVICE_DOMAIN:-roll.test}`)
+      - traefik.http.routers.dnsmasq.rule=Host(`dnsmasq.${ROLL_SERVICE_DOMAIN}`)
       - traefik.http.services.dnsmasq.loadbalancer.server.port=8080
     restart: ${ROLL_RESTART_POLICY:-always}
 
@@ -59,7 +59,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.http.routers.mailhog.tls=true
-      - traefik.http.routers.mailhog.rule=Host(`mailhog.${ROLL_SERVICE_DOMAIN:-roll.test}`)
+      - traefik.http.routers.mailhog.rule=Host(`mailhog.${ROLL_SERVICE_DOMAIN}`)
       - traefik.http.services.mailhog.loadbalancer.server.port=8025
     restart: ${ROLL_RESTART_POLICY:-always}
 
